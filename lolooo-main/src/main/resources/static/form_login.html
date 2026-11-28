@@ -133,13 +133,10 @@
            2. PÁGINA UNIFICADA DE LOGIN & CADASTRO + PERFIS
            ===================================================================== */
         .auth-shell {
-            max-width: 1120px;
+            max-width: 500px;
             margin: 0 auto;
-            padding: 28px 18px 64px;
-            display: grid;
-            grid-template-columns: 0.95fr 1.15fr;
-            gap: 28px;
-            align-items: start;
+            padding: 36px 16px 64px;
+            display: block;
         }
         @media (max-width: 900px) {
             .auth-shell {
@@ -452,62 +449,7 @@
     <main id="main-content">
         <section class="auth-shell">
 
-            <!-- COLUNA ESQUERDA: IDENTIDADE CLAEX + PERFIS E ACESSO RÁPIDO -->
-            <article class="auth-hero-card">
-                <div class="telemetry-tag" style="background: #DBEAFE; color: #0F172A;">[PORTAL UNIFICADO // RBAC]</div>
-
-                <div class="auth-brand-banner">
-                    <svg viewBox="0 0 160 160" width="46" height="46" aria-hidden="true" style="flex-shrink: 0;">
-                        <path fill="#FFFFFF" d="M 10,8 L 75,8 L 75,152 L 10,152 L 54,80 L 22,26 L 32,23 Z"/>
-                        <path fill="#93C5FD" d="M 85,8 L 150,8 L 106,80 L 150,152 L 85,152 Z"/>
-                    </svg>
-                    <div>
-                        <h1 style="font-size: 2.2rem; line-height: 1; margin: 0;">CLAEX</h1>
-                        <span style="font-family: var(--font-mono); font-size: 0.72rem; color: #93C5FD; letter-spacing: 0.08em;">NSGA-II MEMÉTICO + IA</span>
-                    </div>
-                </div>
-
-                <p>
-                    Após entrar, sua sessão permanece salva automaticamente mesmo se você fechar o aplicativo, abrindo apenas as abas do seu perfil:
-                </p>
-
-                <div class="auth-role-matrix">
-                    <div class="auth-role-item">
-                        <strong>01 · Administrador / Escola (Vê Tudo)</strong>
-                        <span>Salas &amp; Turmas, Grade &amp; IA, + Nova Sala, Config. Sala, Área Docente e Gestão de Cadastros.</span>
-                    </div>
-                    <div class="auth-role-item">
-                        <strong>02 · Professor / Docente</strong>
-                        <span>Área do Professor (Disponibilidade e Matérias), Salas &amp; Turmas e Consulta de Grades.</span>
-                    </div>
-                    <div class="auth-role-item">
-                        <strong>03 · Aluno / Estudante</strong>
-                        <span>Minhas Salas e Grade Horária da Turma (visualização limpa e rápida).</span>
-                    </div>
-                </div>
-
-                <div class="quick-demo-box">
-                    <span style="font-family: var(--font-mono); font-size: 0.7rem; color: #93C5FD; font-weight: 700; text-transform: uppercase;">
-                        Acesso Rápido de Demonstração (1 Toque):
-                    </span>
-                    <div class="quick-demo-grid">
-                        <button type="button" class="quick-demo-btn" onclick="acessoRapidoDemo('admin@claex.com', '1234')">
-                            ⚡ Entrar ADM
-                        </button>
-                        <button type="button" class="quick-demo-btn" onclick="acessoRapidoDemo('carlos@claex.com', '1234')">
-                            ⚡ Entrar Prof.
-                        </button>
-                        <button type="button" class="quick-demo-btn" onclick="acessoRapidoAlunoDemo()">
-                            ⚡ Entrar Aluno
-                        </button>
-                    </div>
-                    <a href="CLAEX-android.apk" download="CLAEX-android.apk" class="quick-demo-btn" style="display: block; margin-top: 10px; background: #DBEAFE; color: #0F172A; border-color: #FFFFFF; text-decoration: none; padding: 10px;">
-                        ⬇ BAIXAR APLICATIVO ANDROID (.APK)
-                    </a>
-                </div>
-            </article>
-
-            <!-- COLUNA DIREITA: ABAS ENTRAR / CRIAR CONTA -->
+            <!-- ABAS ENTRAR / CRIAR CONTA -->
             <article class="auth-form-card" id="auth-card-box">
                 <div class="auth-mode-tabs" role="tablist" aria-label="Alternar entre Login e Cadastro">
                     <button type="button" class="auth-mode-tab is-active" id="tab-btn-login" role="tab" aria-selected="true" onclick="alternarModoAuth('login')">

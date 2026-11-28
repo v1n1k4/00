@@ -8,7 +8,7 @@
  *  - Chamadas de API (/login, /salas, /grade, /form_cadastro-html, /professor):
  *    NUNCA são cacheadas em disco por segurança (dados autenticados não ficam no cache).
  */
-const CACHE_NAME = 'claex-pwa-v17';
+const CACHE_NAME = 'claex-pwa-v18';
 const STATIC_SHELL = [
   './',
   './form_login.html',

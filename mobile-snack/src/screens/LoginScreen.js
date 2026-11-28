@@ -59,31 +59,8 @@ export default function LoginScreen({ go, notify, onLogin, users = [], setUsers 
 
   return (
     <View style={st.section}>
-      {/* Banner Institucional CLAEX */}
-      <View style={[st.card, { backgroundColor: C.ink }]}>
-        <View style={st.tagIce}><Text style={st.tagIceTxt}>[PORTAL UNIFICADO // RBAC]</Text></View>
-        <Text style={[st.h2, { color: C.white, marginTop: 8, borderBottomColor: C.iceBright }]}>
-          BEM-VINDO AO <Text style={{ color: C.iceBright }}>CLAEX</Text>
-        </Text>
-        <Text style={[st.p, { color: C.slate }]}>
-          Ao entrar, o aplicativo salva sua sessão automaticamente e libera apenas as abas correspondentes ao seu perfil:
-        </Text>
-        <Text style={[st.bullet, { color: C.white }]}>• ADMIN: Vê todas as abas (Salas, Grade, + Sala, Config, Prof, Cadastros)</Text>
-        <Text style={[st.bullet, { color: C.white }]}>• PROFESSOR: Área do Professor (Disponibilidade/Matérias) + Salas & Grades</Text>
-        <Text style={[st.bullet, { color: C.white }]}>• ALUNO: Salas & Grade Horária da Turma</Text>
-
-        <Text style={[st.label, { color: C.iceBright, marginTop: 12 }]}>ACESSO RÁPIDO (1 TOQUE):</Text>
-        <View style={{ flexDirection: 'row', gap: 6, marginTop: 6 }}>
-          {['ADMIN', 'PROFESSOR', 'ALUNO'].map((r) => (
-            <TouchableOpacity key={r} onPress={() => quickLogin(r)} style={[st.btnBlueSm, { flex: 1, alignItems: 'center', borderColor: C.white }]}>
-              <Text style={st.btnBlueSmTxt}>⚡ {r}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      </View>
-
       {/* Seletor Login / Cadastro na mesma página */}
-      <View style={[st.card, { marginTop: 14 }]}>
+      <View style={st.card}>
         <View style={st.roleTabs}>
           <TouchableOpacity onPress={() => setMode('login')} style={[st.roleTab, mode === 'login' && st.roleTabOn]}>
             <Text style={[st.roleTabTxt, mode === 'login' && { color: C.white }]}>01 // ENTRAR (LOGIN)</Text>
