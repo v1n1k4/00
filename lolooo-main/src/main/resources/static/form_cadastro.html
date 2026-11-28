@@ -149,8 +149,12 @@
                 const result = await window.API.cadastros.salvar(nome, email, senha, tipo);
 
                 if (result.ok) {
-                    alert("Cadastro realizado e salvo no banco de dados com sucesso!");
-                    window.location.href = "form_login.html";
+                    const loginRes = await window.API.login(email, senha, true);
+                    if (loginRes.ok) {
+                        window.location.href = window.API.rotaInicialPorPerfil(loginRes.data);
+                        return;
+                    }
+                    window.location.href = "form_login.html?nosplash=1";
                 } else {
                     msgErro.textContent = "Erro ao cadastrar: " + (result.msg || "Verifique os dados informados.");
                     msgErro.style.display = "block";

@@ -2,13 +2,17 @@ import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { st } from '../styles/styles';
 
-export default function ListarSalaScreen({ rooms, go }) {
+export default function ListarSalaScreen({ rooms, go, currentUser }) {
+  const isAdmin = !currentUser || currentUser.perfil === 'ADMIN';
   return (
     <View style={st.section}>
       <View style={st.card}>
         <View style={st.tagIce}><Text style={st.tagIceTxt}>UNIDADE CONECTADA</Text></View>
         <Text style={st.h2}>CENTRO PAULA SOUZA</Text>
-        <Text style={st.p}>Professores Cadastrados: 5 · Salas Ativas no BD: {rooms.length}</Text>
+        <Text style={st.p}>
+          {currentUser ? `Usuário: ${currentUser.nome} (${currentUser.perfil}) · ` : ''}
+          Salas Ativas no BD: {rooms.length}
+        </Text>
       </View>
 
       <View style={[st.eyebrow, { marginTop: 20 }]}><Text style={st.eyebrowTxt}>MATRIZ DE AMBIENTES // BANCO DE DADOS</Text></View>
@@ -27,9 +31,11 @@ export default function ListarSalaScreen({ rooms, go }) {
         </View>
       ))}
 
-      <TouchableOpacity onPress={() => go('form_nova_sala')} style={[st.btnBlue, { marginTop: 16 }]}>
-        <Text style={st.btnBlueTxt}>+ CADASTRAR NOVA SALA</Text>
-      </TouchableOpacity>
+      {isAdmin && (
+        <TouchableOpacity onPress={() => go('form_nova_sala')} style={[st.btnBlue, { marginTop: 16 }]}>
+          <Text style={st.btnBlueTxt}>+ CADASTRAR NOVA SALA</Text>
+        </TouchableOpacity>
+      )}
     </View>
   );
 }

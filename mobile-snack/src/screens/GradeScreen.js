@@ -3,7 +3,8 @@ import { View, Text, TouchableOpacity, TextInput } from 'react-native';
 import { C, st } from '../styles/styles';
 import { TIMETABLE } from '../data/mockData';
 
-export default function GradeScreen({ room, notify, go }) {
+export default function GradeScreen({ room, notify, go, currentUser }) {
+  const isAdmin = !currentUser || currentUser.perfil === 'ADMIN';
   const [generated, setGenerated] = useState(true);
   const [model, setModel] = useState('Gemini 2.5 Pro');
   const [regra, setRegra] = useState('');
@@ -47,9 +48,11 @@ export default function GradeScreen({ room, notify, go }) {
       <View style={[st.card, { marginTop: 12 }]}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
           <Text style={st.h3}>QUADRO HORÁRIO</Text>
-          <TouchableOpacity onPress={() => { setGenerated(true); notify('Grade Otimizada', 'NSGA-II + Simulated Annealing concluído com 0 conflitos.', 'ok'); }} style={st.btnBlueSm}>
-            <Text style={st.btnBlueSmTxt}>⚡ GERAR GRADE</Text>
-          </TouchableOpacity>
+          {isAdmin && (
+            <TouchableOpacity onPress={() => { setGenerated(true); notify('Grade Otimizada', 'NSGA-II + Simulated Annealing concluído com 0 conflitos.', 'ok'); }} style={st.btnBlueSm}>
+              <Text style={st.btnBlueSmTxt}>⚡ GERAR GRADE</Text>
+            </TouchableOpacity>
+          )}
         </View>
         {generated && TIMETABLE.map((row) => (
           <View key={row.hr} style={st.gridRow}>
@@ -66,15 +69,19 @@ export default function GradeScreen({ room, notify, go }) {
       <View style={[st.card, { marginTop: 12 }]}>
         <Text style={st.h3}>REGRAS APRENDIDAS PELA IA</Text>
         {regras.map((r, i) => <Text key={i} style={st.bullet}>✓ {r}</Text>)}
-        <TextInput value={regra} onChangeText={setRegra} placeholder="Ex: Prof. Carlos não leciona sexta à tarde" placeholderTextColor={C.muted} style={[st.input, { marginTop: 8 }]} />
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-          <TouchableOpacity onPress={() => { if (regra.trim()) { setRegras([...regras, regra.trim()]); setRegra(''); notify('Regra adicionada', 'O motor aplicará a restrição na próxima geração.', 'ok'); } }} style={[st.btnBlue, { flex: 1 }]}>
-            <Text style={st.btnBlueTxt}>ENSINAR REGRA</Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={() => go('config_sala')} style={st.btnGhost}>
-            <Text style={st.btnGhostTxt}>CONFIG</Text>
-          </TouchableOpacity>
-        </View>
+        {isAdmin && (
+          <>
+            <TextInput value={regra} onChangeText={setRegra} placeholder="Ex: Prof. Carlos não leciona sexta à tarde" placeholderTextColor={C.muted} style={[st.input, { marginTop: 8 }]} />
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+              <TouchableOpacity onPress={() => { if (regra.trim()) { setRegras([...regras, regra.trim()]); setRegra(''); notify('Regra adicionada', 'O motor aplicará a restrição na próxima geração.', 'ok'); } }} style={[st.btnBlue, { flex: 1 }]}>
+                <Text style={st.btnBlueTxt}>ENSINAR REGRA</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => go('config_sala')} style={st.btnGhost}>
+                <Text style={st.btnGhostTxt}>CONFIG</Text>
+              </TouchableOpacity>
+            </View>
+          </>
+        )}
       </View>
     </View>
   );

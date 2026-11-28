@@ -2,7 +2,7 @@
   "name": "CLAEX — Sistema Institucional de Grades Horárias",
   "short_name": "CLAEX",
   "description": "Plataforma de gestão acadêmica e geração inteligente de grades horárias (Otimizador Memético NSGA-II + IA).",
-  "start_url": "./index.html",
+  "start_url": "./form_login.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait-primary",

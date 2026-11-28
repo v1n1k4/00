@@ -216,30 +216,73 @@
         return (tipo || '').toLowerCase() === 'aluno';
     }
 
+    const SESSION_KEY = 'claex_user_session_v10';
+    const REMEMBER_KEY = 'claex_remember_me_v10';
+    const SPLASH_SEEN_KEY = 'claex_splash_seen_v10';
+
+    function isMobileOrApp() {
+        return Boolean(window.Capacitor) ||
+            location.protocol === 'capacitor:' ||
+            location.protocol === 'file:' ||
+            (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+            Boolean(window.navigator && window.navigator.standalone) ||
+            (new URLSearchParams(window.location.search).get('app') === '1');
+    }
+
+    function rotaInicialPorPerfil(user) {
+        if (!user) return 'form_login.html';
+        const t = (user.tipo || '').toLowerCase();
+        if (isProfessorRole(t)) return 'painel_professor.html';
+        return 'listar_sala.html';
+    }
+
     window.API = {
         escapeHtml,
         apiUrl,
         isStaticHost,
+        isMobileOrApp,
+        rotaInicialPorPerfil,
 
         getUsuarioAtual() {
             if (!usuarioAtual) {
-                const salvo = sessionStorage.getItem('claex_user');
-                if (salvo) {
-                    try { usuarioAtual = JSON.parse(salvo); } catch (e) { usuarioAtual = null; }
+                const salvoLocal = localStorage.getItem(SESSION_KEY) || sessionStorage.getItem('claex_user');
+                if (salvoLocal) {
+                    try {
+                        usuarioAtual = JSON.parse(salvoLocal);
+                        // Garante sincronia entre localStorage e sessionStorage para login automático ao reabrir o app
+                        if (usuarioAtual && localStorage.getItem(REMEMBER_KEY) !== 'false') {
+                            localStorage.setItem(SESSION_KEY, JSON.stringify(usuarioAtual));
+                        }
+                    } catch (e) {
+                        usuarioAtual = null;
+                    }
                 }
             }
             return usuarioAtual;
         },
 
-        setUsuarioAtual(user) {
+        setUsuarioAtual(user, manterConectado = true) {
             usuarioAtual = user;
-            sessionStorage.setItem('claex_user', JSON.stringify(user));
+            const json = JSON.stringify(user);
+            sessionStorage.setItem('claex_user', json);
+            localStorage.setItem(REMEMBER_KEY, manterConectado ? 'true' : 'false');
+            if (manterConectado) {
+                localStorage.setItem(SESSION_KEY, json);
+            } else {
+                localStorage.removeItem(SESSION_KEY);
+            }
+        },
+
+        isManterConectado() {
+            return localStorage.getItem(REMEMBER_KEY) !== 'false';
         },
 
         logout() {
             usuarioAtual = null;
             sessionStorage.removeItem('claex_user');
-            window.location.href = 'form_login.html';
+            localStorage.removeItem(SESSION_KEY);
+            sessionStorage.removeItem(SPLASH_SEEN_KEY);
+            window.location.href = 'form_login.html?nosplash=1';
         },
 
         isAdmin() {
@@ -257,10 +300,43 @@
             return u ? isAlunoRole(u.tipo) : false;
         },
 
+        obterAbasPorPerfil(user) {
+            const u = user !== undefined ? user : window.API.getUsuarioAtual();
+            if (!u) {
+                return [
+                    { href: 'form_login.html', label: 'Login / Cadastro', side: '01 // Login & Cadastro' },
+                    { href: 'index.html?institutional=1', label: 'Apresentação', side: '02 // Sobre o CLAEX' }
+                ];
+            }
+            const tipo = (u.tipo || '').toLowerCase();
+            if (isAdminRole(tipo)) {
+                return [
+                    { href: 'listar_sala.html', label: 'Salas & Turmas', side: '01 // Salas & Turmas' },
+                    { href: 'grade.html', label: 'Grade & IA', side: '02 // Grade Horária & IA' },
+                    { href: 'form_nova_sala.html', label: '+ Nova Sala', side: '03 // Criar Nova Sala' },
+                    { href: 'config_sala.html', label: 'Config. Sala', side: '04 // Configurar Sala' },
+                    { href: 'painel_professor.html', label: 'Área Docente', side: '05 // Área do Professor' },
+                    { href: 'tabela_cadastros.html', label: 'Cadastros', side: '06 // Gestão de Cadastros' },
+                    { href: 'index.html?institutional=1', label: 'Apresentação', side: '07 // Apresentação CLAEX' }
+                ];
+            }
+            if (isProfessorRole(tipo)) {
+                return [
+                    { href: 'painel_professor.html', label: 'Área do Professor', side: '01 // Minha Disponibilidade & Matérias' },
+                    { href: 'listar_sala.html', label: 'Salas & Turmas', side: '02 // Salas & Turmas' },
+                    { href: 'grade.html', label: 'Grades Horárias', side: '03 // Consultar Grades' }
+                ];
+            }
+            // Perfil Aluno (apenas salas e grades)
+            return [
+                { href: 'listar_sala.html', label: 'Minhas Salas', side: '01 // Salas & Turmas' },
+                { href: 'grade.html', label: 'Grade Horária', side: '02 // Minha Grade de Aulas' }
+            ];
+        },
+
         protegerPagina(tiposPermitidos = []) {
             const user = window.API.getUsuarioAtual();
             if (!user) {
-                alert("Acesso restrito. Faça login para continuar.");
                 window.location.href = "form_login.html";
                 return false;
             }
@@ -271,8 +347,8 @@
             if (permitidos.length > 0) {
                 const autorizado = permitidos.includes(tipoUser) || (aceitaAdmin && isAdminRole(tipoUser));
                 if (!autorizado) {
-                    alert("Acesso restrito: seu perfil (" + user.tipo.toUpperCase() + ") não possui permissão para acessar esta página.");
-                    window.location.href = isProfessorRole(tipoUser) ? "painel_professor.html" : "listar_sala.html";
+                    alert("Acesso restrito: seu perfil (" + user.tipo.toUpperCase() + ") visualiza apenas as abas permitidas.");
+                    window.location.href = rotaInicialPorPerfil(user);
                     return false;
                 }
             }
@@ -284,33 +360,99 @@
             const tipo = user ? (user.tipo || '').toLowerCase() : null;
             const admin = isAdminRole(tipo);
             const prof = isProfessorRole(tipo);
+            const aluno = isAlunoRole(tipo);
+            const paginaAtual = (location.pathname.split('/').pop() || 'index.html').toLowerCase();
 
+            // 1. Reconstrói as abas superiores (.dock-links) e menu lateral (#side-menu) apenas com as abas do perfil
+            const abas = window.API.obterAbasPorPerfil(user);
+
+            // Em index.html sem login, mantém âncoras da landing mas adiciona acesso rápido; se logado, mostra as abas do perfil + barra mobile
+            const dockNav = document.querySelector(".dock-links");
+            if (dockNav && (user || paginaAtual !== 'index.html')) {
+                dockNav.innerHTML = abas.map(a => {
+                    const baseHref = a.href.split('?')[0].toLowerCase();
+                    const isAct = paginaAtual === baseHref ? ' active' : '';
+                    return `<a href="${a.href}" class="dock-link${isAct}">${escapeHtml(a.label)}</a>`;
+                }).join('');
+            }
+
+            const sideMenu = document.getElementById("side-menu");
+            if (sideMenu) {
+                const badgePerfil = user ? (admin ? 'PERFIL: ADMINISTRADOR (ACESSO TOTAL)' : (prof ? 'PERFIL: PROFESSOR' : 'PERFIL: ALUNO')) : 'VISITANTE // NÃO AUTENTICADO';
+                sideMenu.innerHTML = `
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+                        <div class="brand-logo">CLAEX</div>
+                        <button class="close-menu btn-ghost" style="padding: 6px 12px; font-size: 1rem;" aria-label="Fechar Menu">✕</button>
+                    </div>
+                    <div class="telemetry-tag" style="margin-bottom: 10px;">${badgePerfil}</div>
+                    ${user ? `<div style="font-family: var(--font-mono); font-size: 0.78rem; font-weight: 700; margin-bottom: 14px; padding: 8px 10px; background: var(--white); border: 2px solid var(--ink);">👤 ${escapeHtml(user.nome)}<br><span style="font-size:0.68rem;color:var(--text-muted);">${escapeHtml(user.email || '')}</span></div>` : ''}
+                    <div class="telemetry-tag" style="background: var(--ink); color: var(--white); margin-bottom: 6px;">Abas do Seu Perfil</div>
+                    ${abas.map(a => {
+                        const baseHref = a.href.split('?')[0].toLowerCase();
+                        const ativo = paginaAtual === baseHref ? ' style="background: var(--yellow); color: var(--ink);"' : '';
+                        return `<a href="${a.href}" class="side-link"${ativo}>${escapeHtml(a.side)}</a>`;
+                    }).join('')}
+                    ${user ? `<button type="button" id="btn-sair-side" class="btn-ghost" style="margin-top: 18px; width: 100%; color: #B91C1C; border-color: #0F172A;"> encerrar sessão (sair) </button>` : `<a href="form_login.html" class="btn-neon" style="margin-top: 18px; text-align: center;">Entrar / Cadastrar</a>`}
+                `;
+                const closeBtn = sideMenu.querySelector('.close-menu');
+                const overlay = document.querySelector('.menu-overlay');
+                if (closeBtn) {
+                    closeBtn.addEventListener('click', () => {
+                        sideMenu.classList.remove('active');
+                        if (overlay) overlay.classList.remove('active');
+                    });
+                }
+            }
+
+            // 2. Barra de Abas Rápidas do Perfil (visível também no celular abaixo do cabeçalho quando logado)
+            let profileStrip = document.getElementById('claex-profile-tabs-strip');
+            const headerEl = document.getElementById('main-header');
+            if (user && headerEl && paginaAtual !== 'form_login.html' && paginaAtual !== 'form_cadastro.html') {
+                if (!profileStrip) {
+                    profileStrip = document.createElement('nav');
+                    profileStrip.id = 'claex-profile-tabs-strip';
+                    profileStrip.className = 'claex-profile-tabs-strip';
+                    profileStrip.setAttribute('aria-label', 'Abas do Perfil');
+                    headerEl.insertAdjacentElement('afterend', profileStrip);
+                }
+                const roleLabel = admin ? 'ADM · VISÃO TOTAL' : (prof ? 'PROFESSOR' : 'ALUNO');
+                profileStrip.innerHTML = `
+                    <div class="claex-profile-tabs-inner">
+                        <span class="claex-role-chip">${roleLabel}</span>
+                        ${abas.map(a => {
+                            const baseHref = a.href.split('?')[0].toLowerCase();
+                            const active = paginaAtual === baseHref ? ' is-active' : '';
+                            return `<a href="${a.href}" class="claex-profile-tab${active}">${escapeHtml(a.label)}</a>`;
+                        }).join('')}
+                    </div>
+                `;
+            } else if (profileStrip) {
+                profileStrip.remove();
+            }
+
+            // 3. Ações do cabeçalho
             const headerActions = document.querySelector(".header-actions");
             if (headerActions) {
                 if (user) {
                     const badgeLabel = admin ? 'ADM' : (prof ? 'PROFESSOR' : 'ALUNO');
                     headerActions.innerHTML = `
-                        <span style="font-size: 0.82rem; color: var(--neon-lime); font-family: var(--font-mono); margin-right: 6px;">
+                        <span style="font-size: 0.78rem; color: var(--ink); font-family: var(--font-mono); margin-right: 6px; font-weight: 700;">
                             ${escapeHtml(user.nome)} [${badgeLabel}]
                         </span>
-                        ${(prof || admin) ? '<a href="painel_professor.html" class="btn-ghost" style="padding: 8px 14px; font-size: 0.82rem;">Minhas Infos</a>' : ''}
-                        <button id="btn-sair-header" type="button" class="btn-ghost" style="color: #ff6666; border-color: rgba(255,59,48,0.3); cursor: pointer; padding: 8px 14px; font-size: 0.82rem;">Sair</button>
+                        ${(admin && paginaAtual === 'listar_sala.html') ? '<a href="form_nova_sala.html" class="btn-neon" style="padding: 8px 14px; font-size: 0.78rem;">+ Nova Sala</a>' : ''}
+                        <button id="btn-sair-header" type="button" class="btn-ghost" style="color: #B91C1C; cursor: pointer; padding: 8px 14px; font-size: 0.78rem;">Sair</button>
                     `;
                 } else {
                     headerActions.innerHTML = `
                         <a href="form_login.html" class="btn-ghost">Entrar</a>
-                        <a href="form_cadastro.html" class="btn-neon">Criar conta</a>
+                        <a href="form_login.html?tab=cadastro" class="btn-neon">Criar conta</a>
                     `;
                 }
             }
 
+            // 4. Oculta controles e links exclusivos de outros perfis
             document.querySelectorAll("a[href='painel_professor.html']").forEach(el => {
-                if (el.textContent.trim().toLowerCase() === 'mat') {
-                    el.textContent = 'Área do Professor';
-                }
-                if (!prof && !admin) {
-                    el.style.display = 'none';
-                }
+                if (!prof && !admin) el.style.display = 'none';
             });
 
             if (!admin) {
@@ -327,6 +469,15 @@
                 document.querySelectorAll(seletoresAdmin.join(", ")).forEach(el => {
                     el.style.display = "none";
                 });
+            }
+
+            // 5. Protege páginas internas automaticamente caso um perfil tente abrir URL de outro perfil
+            if (user) {
+                if ((paginaAtual === 'form_nova_sala.html' || paginaAtual === 'config_sala.html' || paginaAtual === 'tabela_cadastros.html') && !admin) {
+                    window.location.replace(rotaInicialPorPerfil(user));
+                } else if (paginaAtual === 'painel_professor.html' && aluno) {
+                    window.location.replace('listar_sala.html');
+                }
             }
         },
 
@@ -428,7 +579,7 @@
             }
         },
 
-        async login(login, senha) {
+        async login(login, senha, manterConectado = true) {
             return await tryBackendOrLocal(
                 async () => {
                     const body = new URLSearchParams({ login, senha });
@@ -441,7 +592,7 @@
                     let data = {};
                     try { data = await response.json(); } catch (e) {}
                     if (response.ok) {
-                        window.API.setUsuarioAtual(data);
+                        window.API.setUsuarioAtual(data, manterConectado);
                     }
                     return {
                         ok: response.ok,
@@ -498,7 +649,7 @@
                         email: user.email,
                         tipo: user.tipo
                     };
-                    window.API.setUsuarioAtual(sessao);
+                    window.API.setUsuarioAtual(sessao, manterConectado);
                     return { ok: true, status: 200, retryAfter: 0, data: sessao };
                 }
             );
@@ -907,7 +1058,7 @@
     };
 
     document.addEventListener('click', (e) => {
-        const btnSair = e.target.closest('#btn-sair-header');
+        const btnSair = e.target.closest('#btn-sair-header, #btn-sair-side');
         if (btnSair) {
             e.preventDefault();
             window.API.logout();
@@ -927,3 +1078,4 @@
         });
     }
 })();
+

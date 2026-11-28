@@ -854,3 +854,83 @@ body {
         font-size: 1.5rem !important;
     }
 }
+
+/* ============================================================================
+   BARRA DE ABAS POR PERFIL (RBAC) & BOTÕES DA ABERTURA CLAEX
+   ============================================================================ */
+.cx-intro-actions {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    justify-content: center;
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity 0.35s steps(4), transform 0.35s steps(4);
+}
+.cx-intro.is-done .cx-intro-actions {
+    opacity: 1;
+    transform: none;
+}
+.claex-profile-tabs-strip {
+    background: var(--white);
+    border-bottom: 3px solid var(--ink);
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+.claex-profile-tabs-inner {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 8px 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.claex-role-chip {
+    background: var(--ink);
+    color: #93C5FD;
+    border: 2px solid var(--ink);
+    padding: 4px 10px;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+}
+.claex-profile-tab {
+    background: var(--white);
+    color: var(--ink);
+    border: 2px solid var(--ink);
+    padding: 5px 12px;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background 0.12s, color 0.12s;
+}
+.claex-profile-tab:hover {
+    background: var(--yellow);
+    color: var(--ink);
+}
+.claex-profile-tab.is-active {
+    background: var(--blue);
+    color: var(--white);
+    box-shadow: 2px 2px 0 var(--ink);
+}
+@media (max-width: 768px) {
+    .claex-profile-tabs-inner {
+        padding: 6px 10px;
+        gap: 6px;
+    }
+    .claex-role-chip {
+        font-size: 0.62rem;
+        padding: 3px 7px;
+    }
+    .claex-profile-tab {
+        font-size: 0.66rem;
+        padding: 4px 9px;
+    }
+}
+

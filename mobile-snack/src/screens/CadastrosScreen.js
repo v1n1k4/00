@@ -3,8 +3,10 @@ import { View, Text, TouchableOpacity } from 'react-native';
 import { C, st } from '../styles/styles';
 import { INITIAL_USERS } from '../data/mockData';
 
-export default function CadastrosScreen({ notify }) {
-  const [users, setUsers] = useState(INITIAL_USERS);
+export default function CadastrosScreen({ notify, users: propUsers, setUsers: propSetUsers }) {
+  const [localUsers, setLocalUsers] = useState(INITIAL_USERS);
+  const users = propUsers || localUsers;
+  const setUsers = propSetUsers || setLocalUsers;
   return (
     <View style={st.section}>
       <View style={st.eyebrow}><Text style={st.eyebrowTxt}>DIRETÓRIO ACADÊMICO</Text></View>

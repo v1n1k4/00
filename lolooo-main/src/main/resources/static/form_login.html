@@ -3,26 +3,370 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>CLAEX // Acesso ao Sistema</title>
+    <title>CLAEX // Acesso &amp; Cadastro</title>
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/minimal.css">
-    <link rel="stylesheet" href="css/brutalist.css">
+    <link rel="stylesheet" href="css/brutalist.css?v=17">
     <script src="https://cdn.jsdelivr.net/npm/motion@11.15.0/dist/motion.js"></script>
     <style>
-        #msg-erro {
-            display: none;
-            background: rgba(220, 38, 38, 0.08);
-            color: #B91C1C;
-            border: 1px solid rgba(220, 38, 38, 0.35);
-            border-radius: var(--radius-sm);
-            padding: 12px 16px;
-            font-size: 0.85rem;
-            text-align: center;
-            margin-top: 4px;
-            font-family: var(--font-mono);
+        /* =====================================================================
+           1. TELA DE ABERTURA COM A LOGO CLAEX (SPLASH SCREEN DO APP)
+           ===================================================================== */
+        #claex-splash {
+            position: fixed;
+            inset: 0;
+            z-index: 99999;
+            background: #0F172A;
+            color: #FFFFFF;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 24px;
+            padding: 20px;
+            background-image:
+                linear-gradient(#ffffff12 1px, transparent 1px),
+                linear-gradient(90deg, #ffffff12 1px, transparent 1px);
+            background-size: 44px 44px;
+            transition: opacity 0.45s cubic-bezier(.4,0,.2,1), transform 0.45s cubic-bezier(.4,0,.2,1);
         }
-        html[data-surface="carbon"] #msg-erro {
-            color: #FCA5A5;
+        #claex-splash.is-hidden {
+            opacity: 0;
+            transform: scale(1.03);
+            pointer-events: none;
+        }
+        .splash-corner {
+            position: absolute;
+            top: 18px;
+            font-family: var(--font-mono);
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            color: #93C5FD;
+        }
+        .splash-corner.left { left: 20px; }
+        .splash-corner.right { right: 20px; color: #FFFFFF; }
+        .splash-lockup {
+            --SH: clamp(54px, 14vw, 130px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: var(--SH);
+        }
+        .splash-word {
+            width: 0;
+            height: var(--SH);
+            overflow: hidden;
+            transition: width 1.05s cubic-bezier(.7,0,.15,1);
+        }
+        .splash-word-in {
+            height: 100%;
+            display: flex;
+            justify-content: flex-end;
+        }
+        .splash-clae {
+            height: var(--SH);
+            width: calc(var(--SH) * 3.95);
+            flex: none;
+            margin-right: calc(var(--SH) * 0.1);
+            fill: #FFFFFF;
+        }
+        .splash-x {
+            height: var(--SH);
+            width: var(--SH);
+            opacity: 0;
+            transform: scale(0.4);
+            transition: opacity 0.3s steps(3), transform 0.55s cubic-bezier(.2,.9,.2,1.2);
+        }
+        .splash-x .l { fill: #FFFFFF; }
+        .splash-x .r { fill: #93C5FD; }
+        #claex-splash.step-x .splash-x {
+            opacity: 1;
+            transform: none;
+        }
+        #claex-splash.step-clae .splash-word {
+            width: calc(var(--SH) * 4.05);
+        }
+        .splash-sub {
+            font-family: var(--font-mono);
+            text-transform: uppercase;
+            font-weight: 700;
+            letter-spacing: 0.1em;
+            font-size: 0.78rem;
+            color: #FFFFFF;
+            border: 2px solid #FFFFFF;
+            padding: 8px 16px;
+            text-align: center;
+            opacity: 0;
+            transform: translateY(6px);
+            transition: opacity 0.35s ease, transform 0.35s ease;
+        }
+        #claex-splash.step-sub .splash-sub {
+            opacity: 1;
+            transform: none;
+        }
+        .splash-status {
+            font-family: var(--font-mono);
+            font-size: 0.74rem;
+            color: #93C5FD;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+        .splash-bar {
+            width: min(260px, 72vw);
+            height: 10px;
+            border: 2px solid #FFFFFF;
+            background: rgba(255,255,255,0.08);
+            overflow: hidden;
+        }
+        .splash-bar-fill {
+            height: 100%;
+            width: 0%;
+            background: #93C5FD;
+            transition: width 1.9s cubic-bezier(.25,.8,.25,1);
+        }
+        #claex-splash.step-x .splash-bar-fill {
+            width: 100%;
+        }
+
+        /* =====================================================================
+           2. PÁGINA UNIFICADA DE LOGIN & CADASTRO + PERFIS
+           ===================================================================== */
+        .auth-shell {
+            max-width: 1120px;
+            margin: 0 auto;
+            padding: 28px 18px 64px;
+            display: grid;
+            grid-template-columns: 0.95fr 1.15fr;
+            gap: 28px;
+            align-items: start;
+        }
+        @media (max-width: 900px) {
+            .auth-shell {
+                grid-template-columns: 1fr;
+                padding: 16px 12px 48px;
+                gap: 18px;
+            }
+        }
+        .auth-hero-card {
+            background: #0F172A;
+            color: #FFFFFF;
+            border: 3px solid #0F172A;
+            box-shadow: 6px 6px 0 #1E3A8A;
+            padding: 26px 22px;
+            background-image:
+                linear-gradient(#ffffff0d 1px, transparent 1px),
+                linear-gradient(90deg, #ffffff0d 1px, transparent 1px);
+            background-size: 28px 28px;
+        }
+        .auth-hero-card h1,
+        .auth-hero-card h2,
+        .auth-hero-card h3 {
+            color: #FFFFFF !important;
+        }
+        .auth-hero-card p {
+            color: #CBD5E1 !important;
+            font-size: 0.92rem;
+            line-height: 1.55;
+        }
+        .auth-brand-banner {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin: 12px 0 16px;
+            padding-bottom: 14px;
+            border-bottom: 2px solid rgba(255,255,255,0.18);
+        }
+        .auth-role-matrix {
+            display: grid;
+            gap: 10px;
+            margin-top: 18px;
+        }
+        .auth-role-item {
+            background: rgba(255,255,255,0.06);
+            border: 2px solid #93C5FD;
+            padding: 10px 12px;
+        }
+        .auth-role-item strong {
+            display: block;
+            font-family: var(--font-mono);
+            font-size: 0.76rem;
+            color: #93C5FD;
+            text-transform: uppercase;
+            margin-bottom: 3px;
+        }
+        .auth-role-item span {
+            font-size: 0.8rem;
+            color: #F1F5F9;
+            display: block;
+        }
+        .quick-demo-box {
+            margin-top: 18px;
+            padding-top: 14px;
+            border-top: 2px dashed rgba(255,255,255,0.22);
+        }
+        .quick-demo-grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 8px;
+            margin-top: 8px;
+        }
+        .quick-demo-btn {
+            background: #1E3A8A;
+            color: #FFFFFF;
+            border: 2px solid #FFFFFF;
+            padding: 8px 6px;
+            font-family: var(--font-mono);
+            font-size: 0.7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            cursor: pointer;
+            text-align: center;
+            transition: background 0.12s, color 0.12s;
+        }
+        .quick-demo-btn:hover {
+            background: #DBEAFE;
+            color: #0F172A;
+        }
+
+        /* Card do Formulário Unificado */
+        .auth-form-card {
+            background: #FFFFFF;
+            border: 3px solid #0F172A;
+            box-shadow: 6px 6px 0 #0F172A;
+            padding: 24px 22px;
+        }
+        .auth-mode-tabs {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            border: 3px solid #0F172A;
+            margin-bottom: 20px;
+            box-shadow: 4px 4px 0 #0F172A;
+        }
+        .auth-mode-tab {
+            background: #FFFFFF;
+            color: #0F172A;
+            border: 0;
+            border-right: 3px solid #0F172A;
+            padding: 13px 10px;
+            font-family: var(--font-mono);
+            font-size: 0.82rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            cursor: pointer;
+            transition: background 0.12s, color 0.12s;
+        }
+        .auth-mode-tab:last-child { border-right: 0; }
+        .auth-mode-tab:hover { background: #DBEAFE; }
+        .auth-mode-tab.is-active {
+            background: #0F172A;
+            color: #FFFFFF;
+        }
+        .auth-pane { display: none; }
+        .auth-pane.is-active { display: block; }
+
+        .field-group { margin-bottom: 14px; }
+        .field-group label {
+            display: block;
+            margin-bottom: 6px;
+            font-size: 0.75rem;
+        }
+        .field-group input,
+        .field-group select {
+            width: 100%;
+            padding: 11px 12px;
+            box-sizing: border-box;
+        }
+
+        .remember-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 10px 12px;
+            background: #F1F5F9;
+            border: 2px solid #0F172A;
+            margin: 14px 0;
+        }
+        .remember-label {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            cursor: pointer;
+            font-family: var(--font-mono);
+            font-size: 0.76rem;
+            font-weight: 700;
+            color: #0F172A;
+            margin: 0 !important;
+        }
+        .remember-label input[type="checkbox"] {
+            width: 20px !important;
+            height: 20px !important;
+            min-height: 20px !important;
+            accent-color: #1E3A8A;
+            cursor: pointer;
+            margin: 0;
+        }
+        .remember-tag {
+            background: #DBEAFE;
+            border: 2px solid #0F172A;
+            padding: 2px 6px;
+            font-family: var(--font-mono);
+            font-size: 0.65rem;
+            font-weight: 700;
+            color: #0F172A;
+            white-space: nowrap;
+        }
+
+        .role-selector-cards {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 8px;
+            margin-top: 6px;
+        }
+        .role-card-btn {
+            background: #FFFFFF;
+            border: 2px solid #0F172A;
+            padding: 10px 6px;
+            cursor: pointer;
+            text-align: center;
+            transition: background 0.12s, transform 0.12s;
+        }
+        .role-card-btn strong {
+            display: block;
+            font-family: var(--font-mono);
+            font-size: 0.74rem;
+            color: #0F172A;
+        }
+        .role-card-btn small {
+            display: block;
+            font-size: 0.65rem;
+            color: #334155;
+            margin-top: 2px;
+            line-height: 1.2;
+        }
+        .role-card-btn.is-active {
+            background: #DBEAFE;
+            box-shadow: 3px 3px 0 #0F172A;
+            transform: translate(-1px, -1px);
+        }
+
+        .auth-alert {
+            display: none;
+            background: rgba(185, 28, 28, 0.1);
+            color: #B91C1C;
+            border: 2px solid #B91C1C;
+            padding: 11px 14px;
+            font-size: 0.8rem;
+            text-align: center;
+            margin: 12px 0;
+            font-family: var(--font-mono);
+            font-weight: 700;
+        }
+        .auth-alert.is-ok {
+            background: rgba(15, 118, 110, 0.12);
+            color: #0F766E;
+            border-color: #0F766E;
         }
         @keyframes shake {
             0%, 100% { transform: translateX(0); }
@@ -42,6 +386,34 @@
     <link rel="apple-touch-icon" href="img/icon-192.png">
 </head>
 <body>
+
+    <!-- 01 · ABERTURA COM A LOGO CLAEX (SPLASH SCREEN DO APP) -->
+    <div id="claex-splash" role="dialog" aria-label="Abertura CLAEX">
+        <span class="splash-corner left">[CLAEX // INICIALIZANDO]</span>
+        <span class="splash-corner right">SISTEMA INSTITUCIONAL</span>
+
+        <div class="splash-lockup" aria-hidden="true">
+            <div class="splash-word">
+                <div class="splash-word-in">
+                    <svg class="splash-clae" viewBox="0 0 632 160">
+                        <path d="M 82,6 C 36,6 2,40 2,80 C 2,120 36,154 82,154 C 122,154 152,128 158,90 L 82,90 C 72,90 65,86 65,80 C 65,74 72,70 82,70 L 158,70 C 152,32 122,6 82,6 Z"/>
+                        <path d="M 184,8 L 242,8 L 242,102 L 296,102 L 296,152 L 184,152 Z"/>
+                        <path d="M 366,8 L 418,8 L 474,152 L 408,152 L 392,98 L 376,152 L 310,152 Z"/>
+                        <path d="M 498,8 L 626,8 L 626,48 L 558,48 L 558,60 L 610,60 L 610,100 L 558,100 L 558,112 L 626,112 L 626,152 L 498,152 Z"/>
+                    </svg>
+                </div>
+            </div>
+            <svg class="splash-x" viewBox="0 0 160 160">
+                <path class="l" d="M 10,8 L 75,8 L 75,152 L 10,152 L 54,80 L 22,26 L 32,23 Z"/>
+                <path class="r" d="M 85,8 L 150,8 L 106,80 L 150,152 L 85,152 Z"/>
+            </svg>
+        </div>
+
+        <div class="splash-sub">Motor Inteligente de Grades Escolares</div>
+        <div class="splash-bar"><div class="splash-bar-fill"></div></div>
+        <div class="splash-status" id="splash-status-txt">Carregando módulos e sessão...</div>
+    </div>
+
     <header id="main-header">
         <div class="header-inner">
             <div class="brand-container">
@@ -50,132 +422,336 @@
                     <div class="menu-bar"></div>
                     <div class="menu-bar"></div>
                 </div>
-                <a href="index.html" class="brand-logo">CLAEX</a>
-                <span class="brand-telemetry">[ACESSO // SEGURANÇA]</span>
+                <a href="index.html" class="brand-logo">
+                    <span class="header-hourglass-icon" aria-hidden="true">
+                        <svg viewBox="0 0 100 100" width="22" height="22">
+                            <path d="M8,6 L46,6 L46,94 L8,94 L37,50 L15,17 L23,15 Z" fill="currentColor" />
+                            <path d="M54,6 L92,6 L63,50 L92,94 L54,94 Z" fill="var(--neon-lime)" stroke="#111112" stroke-width="3" />
+                        </svg>
+                    </span>
+                    CLAEX
+                </a>
+                <span class="brand-telemetry">[PORTAL DE ACESSO]</span>
             </div>
 
             <nav class="dock-links" aria-label="Navegação Principal">
-                <a href="index.html" class="dock-link">Início</a>
-                <a href="listar_sala.html" class="dock-link">Salas</a>
-                <a href="grade.html" class="dock-link">Grade</a>
-                <a href="tabela_cadastros.html" class="dock-link">Professores</a>
+                <a href="form_login.html" class="dock-link active">Login / Cadastro</a>
+                <a href="index.html" class="dock-link">Apresentação</a>
             </nav>
 
             <div class="header-actions">
-                <a href="form_cadastro.html" class="btn-neon">Cadastre-se</a>
+                <a href="CLAEX-android.apk" download="CLAEX-android.apk" class="btn-neon" style="padding: 8px 12px; font-size: 0.75rem;">⬇ Baixar APK</a>
+                <button type="button" class="btn-ghost" onclick="replaySplashLogo()" style="padding: 8px 12px; font-size: 0.75rem;">↻ Ver Abertura</button>
             </div>
         </div>
     </header>
 
-    <aside id="side-menu" aria-label="Menu Lateral">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-            <div class="brand-logo">CLAEX</div>
-            <button class="close-menu btn-ghost" style="padding: 6px 12px; font-size: 1rem;" aria-label="Fechar Menu">✕</button>
-        </div>
-        <div class="telemetry-tag">Navegação Rápida</div>
-        <a href="index.html" class="side-link">01 // Início</a>
-        <a href="form_login.html?tipo=entrar" class="side-link">02 // Acesso / Login</a>
-        <a href="listar_sala.html" class="side-link">03 // Salas &amp; Turmas</a>
-        <a href="form_nova_sala.html" class="side-link">04 // Criar Nova Sala</a>
-        <a href="config_sala.html" class="side-link">05 // Configurações de Sala</a>
-        <a href="tabela_cadastros.html" class="side-link">06 // Painel de Professores</a>
-    </aside>
+    <aside id="side-menu" aria-label="Menu Lateral"></aside>
     <div class="menu-overlay"></div>
 
     <main id="main-content">
-        <section id="sect_login">
-            <article class="flex_colunm">
-                <div class="telemetry-tag">[AUTENTICAÇÃO CENTRAL]</div>
-                <h1 id="sumir" style="font-size: 3rem; line-height: 1.05; margin-bottom: 12px;">
-                    Bem-vindo ao <span class="editorial-serif-em">CLAEX</span>
-                </h1>
-                <p style="color: var(--text-secondary); max-width: 390px; margin-bottom: 20px;">
-                    Acesse sua conta para gerenciar horários, disponibilidade de docentes e otimizar salas em tempo real.
-                </p>
-            </article>
+        <section class="auth-shell">
 
-            <article class="flex_colunm spotlight-card">
-                <div class="telemetry-tag" style="margin-bottom: 8px;">PORTAL DO USUÁRIO</div>
-                <h2 style="font-size: 1.75rem; margin-bottom: 16px;">Entrar no Sistema</h2>
+            <!-- COLUNA ESQUERDA: IDENTIDADE CLAEX + PERFIS E ACESSO RÁPIDO -->
+            <article class="auth-hero-card">
+                <div class="telemetry-tag" style="background: #DBEAFE; color: #0F172A;">[PORTAL UNIFICADO // RBAC]</div>
 
-                <div id="formulario_login">
+                <div class="auth-brand-banner">
+                    <svg viewBox="0 0 160 160" width="46" height="46" aria-hidden="true" style="flex-shrink: 0;">
+                        <path fill="#FFFFFF" d="M 10,8 L 75,8 L 75,152 L 10,152 L 54,80 L 22,26 L 32,23 Z"/>
+                        <path fill="#93C5FD" d="M 85,8 L 150,8 L 106,80 L 150,152 L 85,152 Z"/>
+                    </svg>
                     <div>
-                        <label style="font-size: 0.8rem; color: var(--text-secondary); display: block; margin-bottom: 6px;">Nome de Usuário</label>
-                        <input type="text" id="login" placeholder="Ex: Nome cadastrado no banco">
+                        <h1 style="font-size: 2.2rem; line-height: 1; margin: 0;">CLAEX</h1>
+                        <span style="font-family: var(--font-mono); font-size: 0.72rem; color: #93C5FD; letter-spacing: 0.08em;">NSGA-II MEMÉTICO + IA</span>
                     </div>
-                    <div>
-                        <label style="font-size: 0.8rem; color: var(--text-secondary); display: block; margin-bottom: 6px;">Senha</label>
-                        <input type="password" id="senha" placeholder="Sua senha de acesso">
-                    </div>
-
-                    <div id="msg-erro"></div>
-
-                    <button type="button" class="submit" id="btnEntrar">Entrar no Sistema</button>
                 </div>
 
-                <p style="text-align: center; margin-top: 10px; font-size: 0.86rem;">
-                    Não possui uma conta? <a href="form_cadastro.html" style="color: var(--accent-ink); font-weight: 700;">Cadastre-se aqui</a>
+                <p>
+                    Após entrar, sua sessão permanece salva automaticamente mesmo se você fechar o aplicativo, abrindo apenas as abas do seu perfil:
                 </p>
+
+                <div class="auth-role-matrix">
+                    <div class="auth-role-item">
+                        <strong>01 · Administrador / Escola (Vê Tudo)</strong>
+                        <span>Salas &amp; Turmas, Grade &amp; IA, + Nova Sala, Config. Sala, Área Docente e Gestão de Cadastros.</span>
+                    </div>
+                    <div class="auth-role-item">
+                        <strong>02 · Professor / Docente</strong>
+                        <span>Área do Professor (Disponibilidade e Matérias), Salas &amp; Turmas e Consulta de Grades.</span>
+                    </div>
+                    <div class="auth-role-item">
+                        <strong>03 · Aluno / Estudante</strong>
+                        <span>Minhas Salas e Grade Horária da Turma (visualização limpa e rápida).</span>
+                    </div>
+                </div>
+
+                <div class="quick-demo-box">
+                    <span style="font-family: var(--font-mono); font-size: 0.7rem; color: #93C5FD; font-weight: 700; text-transform: uppercase;">
+                        Acesso Rápido de Demonstração (1 Toque):
+                    </span>
+                    <div class="quick-demo-grid">
+                        <button type="button" class="quick-demo-btn" onclick="acessoRapidoDemo('admin@claex.com', '1234')">
+                            ⚡ Entrar ADM
+                        </button>
+                        <button type="button" class="quick-demo-btn" onclick="acessoRapidoDemo('carlos@claex.com', '1234')">
+                            ⚡ Entrar Prof.
+                        </button>
+                        <button type="button" class="quick-demo-btn" onclick="acessoRapidoAlunoDemo()">
+                            ⚡ Entrar Aluno
+                        </button>
+                    </div>
+                    <a href="CLAEX-android.apk" download="CLAEX-android.apk" class="quick-demo-btn" style="display: block; margin-top: 10px; background: #DBEAFE; color: #0F172A; border-color: #FFFFFF; text-decoration: none; padding: 10px;">
+                        ⬇ BAIXAR APLICATIVO ANDROID (.APK)
+                    </a>
+                </div>
             </article>
+
+            <!-- COLUNA DIREITA: ABAS ENTRAR / CRIAR CONTA -->
+            <article class="auth-form-card" id="auth-card-box">
+                <div class="auth-mode-tabs" role="tablist" aria-label="Alternar entre Login e Cadastro">
+                    <button type="button" class="auth-mode-tab is-active" id="tab-btn-login" role="tab" aria-selected="true" onclick="alternarModoAuth('login')">
+                        01 // Entrar (Login)
+                    </button>
+                    <button type="button" class="auth-mode-tab" id="tab-btn-cadastro" role="tab" aria-selected="false" onclick="alternarModoAuth('cadastro')">
+                        02 // Criar Conta
+                    </button>
+                </div>
+
+                <!-- PAINEL 01: LOGIN -->
+                <div id="pane-login" class="auth-pane is-active" role="tabpanel">
+                    <div class="telemetry-tag" style="margin-bottom: 8px;">AUTENTICAÇÃO SEGURA</div>
+                    <h2 style="font-size: 1.65rem; margin-bottom: 14px;">Entrar no Sistema</h2>
+
+                    <div id="formulario_login">
+                        <div class="field-group">
+                            <label for="login">Nome de Usuário ou E-mail</label>
+                            <input type="text" id="login" placeholder="Ex: admin@claex.com ou carlos@claex.com" autocomplete="username">
+                        </div>
+
+                        <div class="field-group">
+                            <label for="senha">Senha de Acesso</label>
+                            <input type="password" id="senha" placeholder="Sua senha de acesso" autocomplete="current-password">
+                        </div>
+
+                        <div class="remember-row">
+                            <label class="remember-label" for="manter_conectado">
+                                <input type="checkbox" id="manter_conectado" checked>
+                                <span>Manter conectado automaticamente</span>
+                            </label>
+                            <span class="remember-tag">AUTO-LOGIN</span>
+                        </div>
+
+                        <div id="msg-erro" class="auth-alert"></div>
+
+                        <button type="button" class="submit" id="btnEntrar" style="width: 100%;">
+                            Entrar no Sistema →
+                        </button>
+                    </div>
+
+                    <p style="text-align: center; margin-top: 14px; font-size: 0.84rem;">
+                        Ainda não possui conta?
+                        <a href="#cadastro" onclick="alternarModoAuth('cadastro'); return false;" style="color: var(--accent-ink); font-weight: 700;">
+                            Criar nova conta aqui
+                        </a>
+                    </p>
+                </div>
+
+                <!-- PAINEL 02: CADASTRO -->
+                <div id="pane-cadastro" class="auth-pane" role="tabpanel">
+                    <div class="telemetry-tag" style="margin-bottom: 8px;">NOVO REGISTRO // MULTIPERFIL</div>
+                    <h2 style="font-size: 1.65rem; margin-bottom: 14px;">Criar Nova Conta</h2>
+
+                    <div id="formulario_cadastro">
+                        <div class="field-group">
+                            <label for="cad_nome">Nome Completo / Instituição</label>
+                            <input type="text" id="cad_nome" placeholder="Ex: Prof. Carlos ou Escola Estadual">
+                        </div>
+
+                        <div class="field-group">
+                            <label for="cad_email">E-mail Institucional</label>
+                            <input type="email" id="cad_email" placeholder="seuemail@escola.com">
+                        </div>
+
+                        <div class="field-group">
+                            <label for="cad_senha">Senha de Acesso</label>
+                            <input type="password" id="cad_senha" placeholder="Mínimo de 4 caracteres" minlength="4" maxlength="72" autocomplete="new-password">
+                        </div>
+
+                        <div class="field-group">
+                            <label>Escolha o Perfil (define as abas liberadas)</label>
+                            <input type="hidden" id="cad_tipo" value="aluno">
+                            <div class="role-selector-cards" id="role-cards">
+                                <button type="button" class="role-card-btn is-active" data-role="aluno" onclick="selecionarPerfilCadastro('aluno')">
+                                    <strong>ALUNO</strong>
+                                    <small>Salas &amp; Grades</small>
+                                </button>
+                                <button type="button" class="role-card-btn" data-role="professor" onclick="selecionarPerfilCadastro('professor')">
+                                    <strong>PROFESSOR</strong>
+                                    <small>Docente &amp; Grades</small>
+                                </button>
+                                <button type="button" class="role-card-btn" data-role="administrador" onclick="selecionarPerfilCadastro('administrador')">
+                                    <strong>ADMIN</strong>
+                                    <small>Acesso Total</small>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="remember-row">
+                            <label class="remember-label" for="cad_auto_entrar">
+                                <input type="checkbox" id="cad_auto_entrar" checked>
+                                <span>Entrar automaticamente após cadastrar</span>
+                            </label>
+                            <span class="remember-tag">DIRETO PRO APP</span>
+                        </div>
+
+                        <div id="msg-cadastro" class="auth-alert"></div>
+
+                        <button type="button" class="submit" id="btnCadastrar" style="width: 100%;">
+                            Concluir Cadastro &amp; Entrar →
+                        </button>
+                    </div>
+
+                    <p style="text-align: center; margin-top: 14px; font-size: 0.84rem;">
+                        Já possui conta cadastrada?
+                        <a href="#login" onclick="alternarModoAuth('login'); return false;" style="color: var(--accent-ink); font-weight: 700;">
+                            Fazer login
+                        </a>
+                    </p>
+                </div>
+            </article>
+
         </section>
     </main>
 
     <script src="js/claex-notify.js"></script>
     <script src="js/api.js"></script>
     <script>
-        const btnEntrar  = document.getElementById("btnEntrar");
-        const msgErro    = document.getElementById("msg-erro");
-        const inputLogin = document.getElementById("login");
-        const inputSenha = document.getElementById("senha");
+        const splashEl    = document.getElementById("claex-splash");
+        const splashTxt   = document.getElementById("splash-status-txt");
+        const btnEntrar   = document.getElementById("btnEntrar");
+        const msgErro     = document.getElementById("msg-erro");
+        const inputLogin  = document.getElementById("login");
+        const inputSenha  = document.getElementById("senha");
+        const chkManter   = document.getElementById("manter_conectado");
+
+        // Alterna entre as abas Login e Cadastro na mesma página
+        function alternarModoAuth(modo) {
+            const isCad = modo === 'cadastro';
+            document.getElementById('tab-btn-login').classList.toggle('is-active', !isCad);
+            document.getElementById('tab-btn-login').setAttribute('aria-selected', !isCad);
+            document.getElementById('tab-btn-cadastro').classList.toggle('is-active', isCad);
+            document.getElementById('tab-btn-cadastro').setAttribute('aria-selected', isCad);
+
+            document.getElementById('pane-login').classList.toggle('is-active', !isCad);
+            document.getElementById('pane-cadastro').classList.toggle('is-active', isCad);
+            msgErro.style.display = "none";
+            document.getElementById('msg-cadastro').style.display = "none";
+        }
+
+        function selecionarPerfilCadastro(role) {
+            document.getElementById('cad_tipo').value = role;
+            document.querySelectorAll('#role-cards .role-card-btn').forEach(btn => {
+                btn.classList.toggle('is-active', btn.dataset.role === role);
+            });
+        }
+
+        // Executa a abertura com a logo do CLAEX e verifica auto-login
+        function iniciarAberturaClaex(forcarAnimacao = false) {
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('tab') === 'cadastro') {
+                alternarModoAuth('cadastro');
+            }
+
+            const userSalvo = window.API.getUsuarioAtual();
+            const manter = window.API.isManterConectado();
+            const pularSplash = params.get('nosplash') === '1' && !forcarAnimacao;
+
+            if (pularSplash) {
+                splashEl.classList.add('is-hidden');
+                setTimeout(() => { splashEl.style.display = 'none'; }, 400);
+                return;
+            }
+
+            splashEl.style.display = 'flex';
+            splashEl.classList.remove('is-hidden', 'step-x', 'step-clae', 'step-sub');
+
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    splashEl.classList.add('step-x');
+                });
+            });
+
+            setTimeout(() => {
+                splashEl.classList.add('step-clae');
+            }, 520);
+
+            setTimeout(() => {
+                splashEl.classList.add('step-sub');
+                if (userSalvo && manter && !forcarAnimacao) {
+                    splashTxt.textContent = `Sessão ativa: ${userSalvo.nome} (${(userSalvo.tipo || '').toUpperCase()}) · Entrando...`;
+                } else {
+                    splashTxt.textContent = 'Abrindo Portal de Login & Cadastro...';
+                }
+            }, 1350);
+
+            setTimeout(() => {
+                if (userSalvo && manter && !forcarAnimacao) {
+                    window.location.replace(window.API.rotaInicialPorPerfil(userSalvo));
+                } else {
+                    splashEl.classList.add('is-hidden');
+                    setTimeout(() => { splashEl.style.display = 'none'; }, 460);
+                }
+            }, 2200);
+        }
+
+        function replaySplashLogo() {
+            iniciarAberturaClaex(true);
+        }
+
+        iniciarAberturaClaex(false);
 
         inputLogin.addEventListener("input", () => msgErro.style.display = "none");
         inputSenha.addEventListener("input", () => msgErro.style.display = "none");
 
         document.addEventListener("keydown", (e) => {
-            if (e.key === "Enter") btnEntrar.click();
+            if (e.key === "Enter") {
+                const cadAtivo = document.getElementById('pane-cadastro').classList.contains('is-active');
+                if (cadAtivo) document.getElementById('btnCadastrar').click();
+                else btnEntrar.click();
+            }
         });
 
         function mostrarErro(texto) {
-            msgErro.textContent   = texto;
+            msgErro.textContent = texto;
+            msgErro.className = "auth-alert";
             msgErro.style.display = "block";
 
-            const form = document.getElementById("formulario_login");
-            form.classList.remove("shake");
-            void form.offsetWidth;
-            form.classList.add("shake");
+            const card = document.getElementById("auth-card-box");
+            card.classList.remove("shake");
+            void card.offsetWidth;
+            card.classList.add("shake");
         }
 
-        btnEntrar.addEventListener("click", async function () {
-            const loginDigitado = inputLogin.value.trim();
-            const senhaDigitada = inputSenha.value.trim();
-
-            if (loginDigitado === "" || senhaDigitada === "") {
-                mostrarErro("Preencha o usuário e a senha!");
-                return;
-            }
-
-            btnEntrar.disabled    = true;
-            btnEntrar.textContent = "Verificando no Banco de Dados...";
+        async function executarLogin(loginDigitado, senhaDigitada) {
+            const manterConectado = chkManter ? chkManter.checked : true;
+            btnEntrar.disabled = true;
+            btnEntrar.textContent = "Autenticando Perfil...";
             msgErro.style.display = "none";
 
             try {
-                const result = await window.API.login(loginDigitado, senhaDigitada);
+                const result = await window.API.login(loginDigitado, senhaDigitada, manterConectado);
 
                 if (result.ok) {
-                    btnEntrar.textContent = "Acesso Autorizado...";
-                    const tipoLogado = (result.data && result.data.tipo ? result.data.tipo : "").toLowerCase();
-                    if (tipoLogado === "professor") {
-                        window.location.href = "painel_professor.html";
-                    } else {
-                        window.location.href = "listar_sala.html";
-                    }
+                    btnEntrar.textContent = "Acesso Autorizado! Abrindo seu perfil...";
+                    window.location.href = window.API.rotaInicialPorPerfil(result.data);
                 } else if (result.status === 429) {
                     const seg = result.retryAfter || 900;
                     const min = Math.max(1, Math.ceil(seg / 60));
-                    mostrarErro((result.data && result.data.erro) || `Muitas tentativas de login. Aguarde ${min} min antes de tentar novamente.`);
+                    mostrarErro((result.data && result.data.erro) || `Muitas tentativas de login. Aguarde ${min} min.`);
                 } else if (result.status === 401 || result.status === 404) {
                     const rest = (result.data && typeof result.data.tentativasRestantes === 'number')
-                        ? ` (${result.data.tentativasRestantes} tentativa(s) restante(s) antes do bloqueio)` : '';
+                        ? ` (${result.data.tentativasRestantes} tentativa(s) restante(s))` : '';
                     mostrarErro(((result.data && result.data.erro) || "Usuário ou senha inválidos.") + rest);
                 } else if (result.status === 400) {
                     mostrarErro((result.data && result.data.erro) || "Entrada inválida ou bloqueada pela camada de segurança.");
@@ -184,12 +760,91 @@
                 }
             } catch (error) {
                 console.error("Falha no login:", error);
-                mostrarErro("Erro de comunicação com o servidor! Verifique se a API está online.");
+                mostrarErro("Erro de comunicação com o servidor!");
             } finally {
                 if (document.getElementById("btnEntrar")) {
-                    btnEntrar.disabled    = false;
-                    btnEntrar.textContent = "Entrar no Sistema";
+                    btnEntrar.disabled = false;
+                    btnEntrar.textContent = "Entrar no Sistema →";
                 }
+            }
+        }
+
+        btnEntrar.addEventListener("click", function () {
+            const loginDigitado = inputLogin.value.trim();
+            const senhaDigitada = inputSenha.value.trim();
+            if (!loginDigitado || !senhaDigitada) {
+                mostrarErro("Preencha seu usuário/e-mail e a senha!");
+                return;
+            }
+            executarLogin(loginDigitado, senhaDigitada);
+        });
+
+        async function acessoRapidoDemo(email, senha) {
+            alternarModoAuth('login');
+            inputLogin.value = email;
+            inputSenha.value = senha;
+            await executarLogin(email, senha);
+        }
+
+        async function acessoRapidoAlunoDemo() {
+            alternarModoAuth('login');
+            await window.API.cadastros.salvar('Aluno CLAEX (3º Ano A)', 'aluno@claex.com', '1234', 'aluno');
+            inputLogin.value = 'aluno@claex.com';
+            inputSenha.value = '1234';
+            await executarLogin('aluno@claex.com', '1234');
+        }
+
+        // Cadastro integrado na mesma página
+        document.getElementById("btnCadastrar").addEventListener("click", async function () {
+            const btn = document.getElementById("btnCadastrar");
+            const nome = document.getElementById("cad_nome").value.trim();
+            const email = document.getElementById("cad_email").value.trim();
+            const senha = document.getElementById("cad_senha").value.trim();
+            const tipo = document.getElementById("cad_tipo").value;
+            const autoEntrar = document.getElementById("cad_auto_entrar").checked;
+            const msgCad = document.getElementById("msg-cadastro");
+
+            if (!nome || !email || !senha) {
+                msgCad.textContent = "Preencha nome, e-mail e senha para criar sua conta!";
+                msgCad.className = "auth-alert";
+                msgCad.style.display = "block";
+                return;
+            }
+
+            msgCad.style.display = "none";
+            btn.disabled = true;
+            btn.textContent = "Criando conta no banco...";
+
+            try {
+                const result = await window.API.cadastros.salvar(nome, email, senha, tipo);
+                if (result.ok) {
+                    if (autoEntrar) {
+                        const loginRes = await window.API.login(email, senha, true);
+                        if (loginRes.ok) {
+                            window.location.href = window.API.rotaInicialPorPerfil(loginRes.data);
+                            return;
+                        }
+                    }
+                    msgCad.textContent = "Conta criada com sucesso! Faça login para entrar.";
+                    msgCad.className = "auth-alert is-ok";
+                    msgCad.style.display = "block";
+                    setTimeout(() => {
+                        alternarModoAuth('login');
+                        inputLogin.value = email;
+                        inputSenha.value = senha;
+                    }, 900);
+                } else {
+                    msgCad.textContent = "Erro ao cadastrar: " + (result.msg || "Verifique os dados informados.");
+                    msgCad.className = "auth-alert";
+                    msgCad.style.display = "block";
+                }
+            } catch (error) {
+                msgCad.textContent = "Falha ao salvar cadastro.";
+                msgCad.className = "auth-alert";
+                msgCad.style.display = "block";
+            } finally {
+                btn.disabled = false;
+                btn.textContent = "Concluir Cadastro & Entrar →";
             }
         });
     </script>

@@ -50,7 +50,7 @@ jobs:
       - name: Compilar APK com Gradle (com espelho Google Maven Central para evitar 429)
         working-directory: android
         run: |
-          sed -i 's|mavenCentral()|maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }; mavenCentral()|g' build.gradle
+          sed -i 's|mavenCentral()|maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }|g' build.gradle ../node_modules/@capacitor/android/capacitor/build.gradle
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --max-workers=2
           cp app/build/outputs/apk/debug/app-debug.apk ../CLAEX-android-debug.apk

@@ -1,14 +1,31 @@
 export const PAGES = [
-  { id: 'index', label: '01 · Início', short: 'INÍCIO', folder: 'src/screens/LandingScreen.js' },
-  { id: 'listar_sala', label: '02 · Salas', short: 'SALAS', folder: 'src/screens/ListarSalaScreen.js' },
-  { id: 'grade', label: '03 · Grade', short: 'GRADE', folder: 'src/screens/GradeScreen.js' },
-  { id: 'painel_professor', label: '04 · Professor', short: 'PROF.', folder: 'src/screens/ProfessorScreen.js' },
-  { id: 'tabela_cadastros', label: '05 · Cadastros', short: 'CADASTROS', folder: 'src/screens/CadastrosScreen.js' },
-  { id: 'form_nova_sala', label: '06 · Nova Sala', short: '+ SALA', folder: 'src/screens/NovaSalaScreen.js' },
-  { id: 'config_sala', label: '07 · Config Sala', short: 'CONFIG', folder: 'src/screens/ConfigSalaScreen.js' },
-  { id: 'form_login', label: '08 · Login', short: 'LOGIN', folder: 'src/screens/LoginScreen.js' },
-  { id: 'form_cadastro', label: '09 · Cadastro', short: 'REGISTRO', folder: 'src/screens/CadastroScreen.js' },
+  { id: 'listar_sala', label: '01 · Salas & Turmas', short: 'SALAS', folder: 'src/screens/ListarSalaScreen.js', roles: ['ADMIN', 'PROFESSOR', 'ALUNO'] },
+  { id: 'grade', label: '02 · Grade Horária', short: 'GRADE', folder: 'src/screens/GradeScreen.js', roles: ['ADMIN', 'PROFESSOR', 'ALUNO'] },
+  { id: 'painel_professor', label: '03 · Área do Professor', short: 'PROF.', folder: 'src/screens/ProfessorScreen.js', roles: ['ADMIN', 'PROFESSOR'] },
+  { id: 'form_nova_sala', label: '04 · + Nova Sala', short: '+ SALA', folder: 'src/screens/NovaSalaScreen.js', roles: ['ADMIN'] },
+  { id: 'config_sala', label: '05 · Config Sala', short: 'CONFIG', folder: 'src/screens/ConfigSalaScreen.js', roles: ['ADMIN'] },
+  { id: 'tabela_cadastros', label: '06 · Cadastros', short: 'CADASTROS', folder: 'src/screens/CadastrosScreen.js', roles: ['ADMIN'] },
+  { id: 'index', label: '07 · Início', short: 'INÍCIO', folder: 'src/screens/LandingScreen.js', roles: ['ADMIN'] },
+  { id: 'form_login', label: '08 · Login / Cadastro', short: 'LOGIN', folder: 'src/screens/LoginScreen.js', roles: ['GUEST'] },
 ];
+
+export function getPagesForRole(role) {
+  if (!role) {
+    return [
+      { id: 'form_login', label: '01 · Login / Cadastro', short: 'LOGIN / CADASTRO', folder: 'src/screens/LoginScreen.js' },
+      { id: 'index', label: '02 · Apresentação CLAEX', short: 'APRESENTAÇÃO', folder: 'src/screens/LandingScreen.js' },
+    ];
+  }
+  const r = String(role).toUpperCase();
+  return PAGES.filter((p) => p.roles && p.roles.includes(r));
+}
+
+export function getHomePageForRole(role) {
+  if (!role) return 'form_login';
+  const r = String(role).toUpperCase();
+  if (r === 'PROFESSOR') return 'painel_professor';
+  return 'listar_sala';
+}
 
 export const NEURAL_STEPS = [
   { num: '01', name: 'Professores', desc: 'Cada professor informa quando pode dar aula. O motor respeita as janelas de disponibilidade e a carga semanal.' },

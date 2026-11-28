@@ -12,12 +12,36 @@
     /* ── 01 Abertura ── */
     var intro = document.getElementById('capa_index');
     if (intro) {
-        if (reduce) { intro.classList.add('is-on', 'is-done'); }
-        else {
+        var params = new URLSearchParams(window.location.search);
+        var isInstitutionalView = params.get('institutional') === '1' || window.location.hash.length > 1;
+        var userRolouPagina = false;
+
+        window.addEventListener('scroll', function () {
+            if (window.scrollY > 40) userRolouPagina = true;
+        }, { passive: true });
+
+        var checkPostIntroRedirect = function () {
+            if (isInstitutionalView || userRolouPagina) return;
+            var u = window.API && window.API.getUsuarioAtual ? window.API.getUsuarioAtual() : null;
+            var manter = window.API && window.API.isManterConectado ? window.API.isManterConectado() : true;
+            if (u && manter) {
+                window.location.replace(window.API.rotaInicialPorPerfil(u));
+            } else {
+                window.location.replace('form_login.html?nosplash=1');
+            }
+        };
+
+        if (reduce) {
+            intro.classList.add('is-on', 'is-done');
+            setTimeout(checkPostIntroRedirect, 400);
+        } else {
             requestAnimationFrame(function () { requestAnimationFrame(function () {
                 intro.classList.add('is-x');
-                setTimeout(function () { intro.classList.add('is-on'); }, 900);
-                setTimeout(function () { intro.classList.add('is-done'); }, 2300);
+                setTimeout(function () { intro.classList.add('is-on'); }, 750);
+                setTimeout(function () {
+                    intro.classList.add('is-done');
+                    setTimeout(checkPostIntroRedirect, 700);
+                }, 1950);
             }); });
         }
     }
