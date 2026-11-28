@@ -4,9 +4,9 @@ import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Logger;
 
 import org.springframework.core.Ordered;
@@ -18,20 +18,15 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletInputStream;
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 
 /**
- * CAMADAS DE SEGURANÇA #1 e #2 — Filtro de entrada contra SQL Injection e JavaScript Injection.
+ * CAMADAS DE SEGURANÇA #1 e #2 — Filtro WAF contra SQL Injection e JavaScript Injection.
  *
- * Para TODA requisição à API:
- *  1. Inspeciona os parâmetros (query string e formulário).
- *  2. Inspeciona o corpo JSON (até 1 MB) — o corpo é guardado em memória e "devolvido"
- *     ao Spring através de um wrapper, então o controller continua lendo normalmente.
- *  3. Se encontrar um padrão malicioso responde 400 Bad Request e registra no log.
- *
- * Arquivos estáticos (.html/.css/.js/imagens) não passam pela inspeção de corpo.
+ * Inspeciona URI/Path, Query/Form Parameters, Cookies externos e Corpo JSON (até 1 MB).
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
@@ -39,6 +34,9 @@ public class InputSanitizationFilter extends OncePerRequestFilter {
 
     private static final Logger LOG = Logger.getLogger(InputSanitizationFilter.class.getName());
     private static final int MAX_BODY = 1024 * 1024;
+    private static final Set<String> INTERNAL_COOKIES = Set.of(
+            "claex_auth", "claex_consent", "claex_csrf", "CLAEX_SESSID", "JSESSIONID"
+    );
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
@@ -46,7 +44,28 @@ public class InputSanitizationFilter extends OncePerRequestFilter {
 
         HttpServletRequest req = request;
 
-        // 1) corpo JSON
+        // 0) URI / Path
+        String uriThreat = InputThreatDetector.detectar(request.getRequestURI());
+        if (uriThreat != null) {
+            bloquear(response, request, uriThreat, 400);
+            return;
+        }
+
+        // 1) Cookies externos (evita Cookie-based SQLi/XSS)
+        Cookie[] cookies = request.getCookies();
+        if (cookies != null) {
+            for (Cookie ck : cookies) {
+                if (INTERNAL_COOKIES.contains(ck.getName())) continue;
+                String ameacaCk = InputThreatDetector.detectar(ck.getName());
+                if (ameacaCk == null) ameacaCk = InputThreatDetector.detectar(ck.getValue());
+                if (ameacaCk != null) {
+                    bloquear(response, request, ameacaCk, 400);
+                    return;
+                }
+            }
+        }
+
+        // 2) Corpo JSON
         String ct = request.getContentType();
         if (ct != null && ct.toLowerCase().contains("application/json")) {
             byte[] body = request.getInputStream().readNBytes(MAX_BODY + 1);
@@ -63,11 +82,15 @@ public class InputSanitizationFilter extends OncePerRequestFilter {
             req = new CachedBodyRequest(request, body);
         }
 
-        // 2) parâmetros (query + x-www-form-urlencoded)
+        // 3) Parâmetros (query + x-www-form-urlencoded)
         for (Map.Entry<String, String[]> e : req.getParameterMap().entrySet()) {
+            String keyThreat = InputThreatDetector.detectar(e.getKey());
+            if (keyThreat != null) {
+                bloquear(response, request, keyThreat, 400);
+                return;
+            }
             for (String v : e.getValue()) {
                 String ameaca = InputThreatDetector.detectar(v);
-                if (ameaca == null) ameaca = InputThreatDetector.detectar(decode(v));
                 if (ameaca != null) {
                     bloquear(response, request, ameaca, 400);
                     return;
@@ -78,18 +101,14 @@ public class InputSanitizationFilter extends OncePerRequestFilter {
         chain.doFilter(req, response);
     }
 
-    private static String decode(String v) {
-        try { return URLDecoder.decode(v, StandardCharsets.UTF_8); } catch (Exception e) { return v; }
-    }
-
     private void bloquear(HttpServletResponse res, HttpServletRequest req, String tipo, int status) throws IOException {
-        LOG.warning("[CLAEX SECURITY] Bloqueado " + tipo + " de " + ClientIp.of(req) + " em " + req.getRequestURI());
+        LOG.warning("[CLAEX SECURITY] Bloqueado " + tipo + " em " + req.getRequestURI());
         res.setStatus(status);
+        res.setHeader("Cache-Control", "no-store");
         res.setContentType("application/json;charset=UTF-8");
         res.getWriter().write("{\"erro\":\"Entrada recusada por conter conteúdo potencialmente malicioso.\",\"tipo\":\"" + tipo + "\"}");
     }
 
-    /** Wrapper que permite ler o corpo novamente depois da inspeção. */
     static final class CachedBodyRequest extends HttpServletRequestWrapper {
         private final byte[] body;
 

@@ -2,13 +2,11 @@
  * CLAEX Service Worker — Suporte a PWA no Android e Cache Offline da Interface.
  *
  * Estratégia:
- *  - Arquivos estáticos (HTML, CSS, JS, ícones): Network-First com fallback para Cache
- *    (garante que o usuário veja sempre a versão mais nova quando online e continue
- *    navegando pelas telas no celular mesmo sem sinal).
- *  - Chamadas de API (/login, /salas, /grade, /form_cadastro-html, /professor):
- *    NUNCA são cacheadas em disco por segurança (dados autenticados não ficam no cache).
+ *  - Arquivos estáticos (HTML, CSS, JS, ícones): Network-First com fallback para Cache.
+ *  - Chamadas de API (/login, /cookies, /salas, /grade, /form_cadastro-html, /professor):
+ *    NUNCA são cacheadas em disco por segurança.
  */
-const CACHE_NAME = 'claex-pwa-v19';
+const CACHE_NAME = 'claex-pwa-v20';
 const STATIC_SHELL = [
   './',
   './form_login.html',
@@ -25,6 +23,7 @@ const STATIC_SHELL = [
   './css/minimal.css',
   './css/brutalist.css',
   './js/api.js',
+  './js/claex-cookies.js',
   './js/grade-export.js',
   './js/claex-notify.js',
   './js/calex-ui.js',
@@ -38,6 +37,7 @@ const STATIC_SHELL = [
 
 const API_PREFIXES = [
   '/login',
+  '/cookies',
   '/form_cadastro-html',
   '/salas',
   '/grade',
@@ -68,7 +68,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
   if (API_PREFIXES.some((p) => url.pathname.startsWith(p))) {
-    return; // Nunca cachear respostas da API
+    return; // Nunca cachear respostas da API ou de cookies
   }
 
   event.respondWith(

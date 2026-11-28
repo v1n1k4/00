@@ -2,6 +2,8 @@
 <html lang="pt-br" data-surface="editorial" data-accent="lime">
 <head>
     <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self';">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CLAEX // Portal do Professor</title>
     <link rel="stylesheet" href="css/style.css">
@@ -281,17 +283,17 @@
                 tbody.innerHTML = lista.map(item => `
                     <tr>
                         <td><strong>${window.API.escapeHtml(item.diaSemana)}</strong></td>
-                        <td style="font-family: var(--font-mono); color: var(--accent-ink); font-weight: 600;">${(item.horarioInicial || '').substring(0,5)}</td>
-                        <td style="font-family: var(--font-mono); color: var(--accent-ink); font-weight: 600;">${(item.horarioFinal || '').substring(0,5)}</td>
+                        <td style="font-family: var(--font-mono); color: var(--accent-ink); font-weight: 600;">${window.API.escapeHtml((item.horarioInicial || '').substring(0,5))}</td>
+                        <td style="font-family: var(--font-mono); color: var(--accent-ink); font-weight: 600;">${window.API.escapeHtml((item.horarioFinal || '').substring(0,5))}</td>
                         <td>${window.API.escapeHtml(item.modalidade || 'Presencial')}</td>
                         <td style="color: var(--text-secondary);">${window.API.escapeHtml(item.observacao || '—')}</td>
                         <td style="text-align: right;">
-                            <button type="button" class="btn-ghost" style="color: var(--status-danger); border-color: rgba(220,38,38,0.3); padding: 6px 12px; font-size: 0.78rem;" onclick="deletarDisponibilidade(${item.id})">Remover</button>
+                            <button type="button" class="btn-ghost" style="color: var(--status-danger); border-color: rgba(220,38,38,0.3); padding: 6px 12px; font-size: 0.78rem;" onclick="deletarDisponibilidade(${Number(item.id) || 0})">Remover</button>
                         </td>
                     </tr>
                 `).join("");
             } catch (e) {
-                tbody.innerHTML = `<tr><td colspan="6" style="color: var(--status-danger);">Erro ao carregar disponibilidades: ${e.message}</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="6" style="color: var(--status-danger);">Erro ao carregar disponibilidades.</td></tr>`;
             }
         }
 
@@ -354,12 +356,12 @@
                                 <h3 style="font-size: 1.25rem;">${window.API.escapeHtml(nomeMat)}</h3>
                                 <p style="font-size: 0.85rem; margin-top: 6px;">Nível: <strong>${window.API.escapeHtml(mp.nivelEnsino || 'Médio')}</strong> • Experiência: <strong>${window.API.escapeHtml(mp.experiencia || '—')}</strong></p>
                             </div>
-                            <button type="button" class="btn-ghost" style="color: var(--status-danger); border-color: rgba(220,38,38,0.3); font-size: 0.78rem; padding: 6px 12px; align-self: flex-start;" onclick="desvincularMateria(${mp.id})">Desvincular</button>
+                            <button type="button" class="btn-ghost" style="color: var(--status-danger); border-color: rgba(220,38,38,0.3); font-size: 0.78rem; padding: 6px 12px; align-self: flex-start;" onclick="desvincularMateria(${Number(mp.id) || 0})">Desvincular</button>
                         </article>
                     `;
                 }).join("");
             } catch (e) {
-                container.innerHTML = `<div style="color: var(--status-danger);">Erro ao carregar matérias: ${e.message}</div>`;
+                container.innerHTML = `<div style="color: var(--status-danger);">Erro ao carregar matérias.</div>`;
             }
         }
 
@@ -413,15 +415,15 @@
                     return;
                 }
                 container.innerHTML = salas.map(s => `
-                    <a href="grade.html?id=${s.id_sala}" style="text-decoration: none;">
+                    <a href="grade.html?id=${encodeURIComponent(s.id_sala)}" style="text-decoration: none;">
                         <article class="caixa_sala spotlight-card">
                             <div style="width: 100%; display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                                <span class="telemetry-tag" style="margin: 0; font-size: 0.65rem;">SALA #${s.id_sala}</span>
+                                <span class="telemetry-tag" style="margin: 0; font-size: 0.65rem;">SALA #${window.API.escapeHtml(s.id_sala)}</span>
                                 <span style="color: var(--accent-ink); font-size: 0.78rem; font-family: var(--font-mono); font-weight: 700;">VER GRADE →</span>
                             </div>
                             <p>${window.API.escapeHtml(s.nome_sala)}</p>
                             <div style="margin-top: 10px; font-size: 0.75rem; color: var(--text-secondary); font-family: var(--font-mono);">
-                                ${s.quant_aula || 6} aulas/dia • ${s.duracao_aula || 50}min
+                                ${Number(s.quant_aula) || 6} aulas/dia • ${Number(s.duracao_aula) || 50}min
                             </div>
                         </article>
                     </a>

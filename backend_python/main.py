@@ -835,12 +835,20 @@ def grades_da_escola(db: Session, sala: Sala):
 
 
 # ----------------------------------------------------------------- app
-app = FastAPI(title="CLAEX v10")
+_DEBUG_DOCS = os.getenv("CLAEX_DEBUG", "false").lower() == "true"
+app = FastAPI(
+    title="CLAEX v10",
+    docs_url="/docs" if _DEBUG_DOCS else None,
+    redoc_url="/redoc" if _DEBUG_DOCS else None,
+    openapi_url="/openapi.json" if _DEBUG_DOCS else None,
+)
 # SECRET_KEY vem do ambiente; sem ela, gera uma chave aleatória a cada execução (nunca fixa no código)
 SECRET_KEY = os.getenv("SECRET_KEY") or sec.secrets.token_urlsafe(48)
+cookie_service = sec.CookieService(SECRET_KEY)
 app.add_middleware(
     SessionMiddleware,
     secret_key=SECRET_KEY,
+    session_cookie="CLAEX_SESSID",
     https_only=os.getenv("COOKIE_SECURE", "false").lower() == "true",
     same_site="lax",
 )
@@ -854,10 +862,10 @@ app.add_middleware(
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "X-Requested-With"],
+    allow_headers=["Content-Type", "X-Requested-With", "X-CSRF-Token"],
     expose_headers=["Retry-After"],
 )
-# Último adicionado = primeiro a executar: inspeção SQLi/XSS + headers de segurança
+# Último adicionado = primeiro a executar: inspeção SQLi/XSS + headers de segurança + ocultação de Server
 app.add_middleware(sec.SecurityMiddleware)
 limiter = sec.LoginAttemptLimiter()
 
@@ -970,6 +978,7 @@ CREDENCIAIS_INVALIDAS = "Usuário ou senha inválidos."
 async def login(request: Request, db: Session = Depends(get_db)):
     p = await ler_parametros(request)
     login, senha = (p.get("login") or "").strip(), p.get("senha") or ""
+    manter = str(p.get("manter", "true")).lower() != "false"
     ip = sec.client_ip(request)
 
     # 1) bloqueado por excesso de tentativas -> 429
@@ -997,13 +1006,155 @@ async def login(request: Request, db: Session = Depends(get_db)):
         sincronizar_professor(db, u)
     request.session.clear()  # evita session fixation
     request.session["usuarioLogado"] = u.id
-    return {
+
+    ttl_auth = 30 * 24 * 3600 if manter else 12 * 3600
+    token_auth = cookie_service.assinar(
+        {"uid": u.id, "tipo": u.tipo, "manter": manter},
+        ttl_segundos=ttl_auth,
+    )
+    csrf_token = cookie_service.novo_csrf()
+    is_sec = cookie_service.is_secure(request)
+
+    resp = JSONResponse({
         "mensagem": "Login realizado com sucesso!",
         "id": str(u.id),
         "nome": u.nome,
         "email": u.email,
         "tipo": u.tipo,
-    }
+        "csrfToken": csrf_token,
+    })
+    resp.set_cookie(
+        key=cookie_service.AUTH_COOKIE,
+        value=token_auth,
+        max_age=ttl_auth if manter else None,
+        httponly=True,
+        secure=is_sec,
+        samesite="lax",
+        path="/",
+    )
+    resp.set_cookie(
+        key=cookie_service.CSRF_COOKIE,
+        value=csrf_token,
+        max_age=ttl_auth if manter else None,
+        httponly=False,
+        secure=is_sec,
+        samesite="lax",
+        path="/",
+    )
+    return resp
+
+
+@app.post("/login/sair")
+def logout_endpoint(request: Request):
+    request.session.clear()
+    resp = JSONResponse({"ok": True, "mensagem": "Sessão encerrada e cookies de autenticação removidos."})
+    for ck in (cookie_service.AUTH_COOKIE, cookie_service.CSRF_COOKIE, "CLAEX_SESSID"):
+        resp.delete_cookie(ck, path="/")
+    return resp
+
+
+@app.get("/cookies/status")
+def cookies_status(request: Request, db: Session = Depends(get_db)):
+    uid = request.session.get("usuarioLogado")
+    auth_payload = cookie_service.verificar(request.cookies.get(cookie_service.AUTH_COOKIE))
+    if not uid and auth_payload and auth_payload.get("uid"):
+        uid = int(auth_payload["uid"])
+        request.session["usuarioLogado"] = uid
+
+    usuario_obj = None
+    if uid:
+        u = db.get(Cadastro, int(uid))
+        if u:
+            usuario_obj = {
+                "id": str(u.id),
+                "nome": u.nome,
+                "email": u.email,
+                "emailMascarado": sec.mascarar_email(u.email),
+                "tipo": u.tipo,
+            }
+
+    consent_payload = cookie_service.verificar(request.cookies.get(cookie_service.CONSENT_COOKIE))
+    consentimento = (
+        {
+            "consentido": True,
+            "essenciais": True,
+            "funcionais": bool(consent_payload.get("funcionais", True)),
+            "analiticos": bool(consent_payload.get("analiticos", False)),
+            "versao": str(consent_payload.get("versao", "1.0")),
+        }
+        if consent_payload
+        else {
+            "consentido": False,
+            "essenciais": True,
+            "funcionais": False,
+            "analiticos": False,
+            "versao": "1.0",
+        }
+    )
+
+    csrf = request.cookies.get(cookie_service.CSRF_COOKIE) or cookie_service.novo_csrf()
+    resp = JSONResponse({
+        "autenticado": usuario_obj is not None,
+        "usuario": usuario_obj,
+        "consentimento": consentimento,
+        "csrfToken": csrf,
+        "seguranca": {
+            "httpOnlySession": True,
+            "sameSite": "Lax",
+            "assinatura": "HMAC-SHA256",
+        },
+    })
+    if not request.cookies.get(cookie_service.CSRF_COOKIE):
+        resp.set_cookie(
+            key=cookie_service.CSRF_COOKIE,
+            value=csrf,
+            httponly=False,
+            secure=cookie_service.is_secure(request),
+            samesite="lax",
+            path="/",
+        )
+    return resp
+
+
+@app.post("/cookies/preferencias")
+async def cookies_preferencias(request: Request, body: dict = Body(default={})):
+    funcionais = bool(body.get("funcionais", True))
+    analiticos = bool(body.get("analiticos", False))
+    ttl_180_dias = 180 * 24 * 3600
+    token = cookie_service.assinar(
+        {"essenciais": True, "funcionais": funcionais, "analiticos": analiticos, "versao": "1.0"},
+        ttl_segundos=ttl_180_dias,
+    )
+    resp = JSONResponse({
+        "ok": True,
+        "mensagem": "Preferências de cookies salvas com assinatura HMAC-SHA256.",
+        "consentimento": {
+            "consentido": True,
+            "essenciais": True,
+            "funcionais": funcionais,
+            "analiticos": analiticos,
+            "versao": "1.0",
+        },
+    })
+    resp.set_cookie(
+        key=cookie_service.CONSENT_COOKIE,
+        value=token,
+        max_age=ttl_180_dias,
+        httponly=False,
+        secure=cookie_service.is_secure(request),
+        samesite="lax",
+        path="/",
+    )
+    return resp
+
+
+@app.post("/cookies/revogar")
+def cookies_revogar(request: Request):
+    request.session.clear()
+    resp = JSONResponse({"ok": True, "mensagem": "Todos os cookies e sessões foram revogados."})
+    for ck in (cookie_service.AUTH_COOKIE, cookie_service.CONSENT_COOKIE, cookie_service.CSRF_COOKIE, "CLAEX_SESSID"):
+        resp.delete_cookie(ck, path="/")
+    return resp
 
 
 # ---- listagens simples
@@ -1264,8 +1415,12 @@ def grade_ia_analisar(
 # ---- área do professor
 def resolver_prof(db: Session, request: Request, id_professor: Optional[int]) -> Optional[Cadastro]:
     uid = request.session.get("usuarioLogado")
+    if not uid:
+        auth_ck = cookie_service.verificar(request.cookies.get(cookie_service.AUTH_COOKIE))
+        if auth_ck and auth_ck.get("uid"):
+            uid = int(auth_ck["uid"])
     if uid:
-        c = db.get(Cadastro, uid)
+        c = db.get(Cadastro, int(uid))
         if c:
             return c
     return db.get(Cadastro, id_professor) if id_professor is not None else None
@@ -1319,9 +1474,9 @@ def disp_salvar(
         db.refresh(d)
         auditar(db, p.nome, "CADASTRAR_DISPONIBILIDADE", f"Cadastrou intervalo no dia {dia}")
         return s_disp(d)
-    except Exception as e:
+    except Exception:
         db.rollback()
-        return erro(400, f"Erro ao salvar disponibilidade: {e}")
+        return erro(400, "Não foi possível salvar a disponibilidade informada.")
 
 
 @app.delete("/professor/disponibilidade/{id}")
@@ -1392,9 +1547,9 @@ def mp_vincular(
         db.refresh(mp)
         auditar(db, p.nome, "VINCULAR_MATERIA", f"Vinculou a matéria ID: {mat.id_materia}")
         return s_mp(mp)
-    except Exception as e:
+    except Exception:
         db.rollback()
-        return erro(400, f"Erro ao vincular matéria: {e}")
+        return erro(400, "Não foi possível vincular a matéria informada.")
 
 
 @app.delete("/professor/materias/{id}")

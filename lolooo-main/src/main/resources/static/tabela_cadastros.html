@@ -2,6 +2,8 @@
 <html lang="pt-br" data-surface="editorial" data-accent="lime">
 <head>
   <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self';">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CLAEX // Painel de Cadastros</title>
   <link rel="stylesheet" href="css/style.css">
@@ -267,16 +269,21 @@
           return;
         }
         const esc = window.API.escapeHtml;
+        const msk = window.API.maskEmail || (v => v);
         tabela.innerHTML = dados.map(c => {
           const idStr = esc(c.id);
           const nomeEsc = esc(c.nome || '');
-          const emailEsc = esc(c.email || '');
+          const emailFull = esc(c.email || '');
+          const emailMask = esc(msk(c.email || ''));
           const tipoEsc = esc(c.tipo || 'aluno');
           return `
           <tr>
             <td class="id-cell">#${idStr}</td>
             <td><strong>${nomeEsc}</strong></td>
-            <td style="color: var(--text-secondary);">${emailEsc}</td>
+            <td style="color: var(--text-secondary);">
+              <span class="email-masked-val" data-full="${emailFull}" data-mask="${emailMask}">${emailMask}</span>
+              <button type="button" class="btn-reveal-email" style="margin-left:6px;padding:1px 6px;font-size:0.68rem;font-family:var(--font-mono);border:1px solid var(--border-card);background:transparent;cursor:pointer;" title="Mostrar/ocultar e-mail">👁</button>
+            </td>
             <td><span class="badge ${badgeClass(c.tipo)}">${tipoEsc}</span></td>
             <td>
               <span class="senha-oculta" style="font-family: var(--font-mono); font-size: 0.78rem; color: var(--text-secondary);" title="A senha é armazenada apenas como hash criptográfico e nunca trafega na API">Protegida (Hash)</span>
@@ -287,6 +294,13 @@
             </td>
           </tr>`;
         }).join("");
+        tabela.querySelectorAll('.btn-reveal-email').forEach(b => b.addEventListener('click', () => {
+          const sp = b.previousElementSibling;
+          if (!sp) return;
+          const showing = sp.getAttribute('data-open') === '1';
+          sp.textContent = showing ? sp.getAttribute('data-mask') : sp.getAttribute('data-full');
+          sp.setAttribute('data-open', showing ? '0' : '1');
+        }));
         tabela.querySelectorAll('.btn-edit').forEach(b => b.addEventListener('click', () => abrirEdicao(b.dataset.id, b.dataset.nome, b.dataset.tipo)));
         tabela.querySelectorAll('.btn-delete').forEach(b => b.addEventListener('click', () => abrirExclusao(b.dataset.del)));
       } catch (e) {

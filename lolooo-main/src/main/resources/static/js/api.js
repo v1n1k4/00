@@ -42,16 +42,48 @@
     // =========================================================================
     // CAMADAS DE SEGURANÇA NO MOTOR LOCAL (Espelho do Back-End Java/Python)
     // =========================================================================
-    const SQLI_RE = /(\bunion\b\s+(all\s+)?\bselect\b|'\s*(or|and)\s+'?\w+'?\s*=\s*'?\w+|'\s*(or|and)\s+\d+\s*=\s*\d+|'\s*;?\s*--|;\s*(drop|delete|insert|update|alter|truncate|create|exec)\b|\b(sleep|benchmark|pg_sleep|waitfor\s+delay)\s*\(|\binformation_schema\b|\/\*.*\*\/)/i;
-    const XSS_RE = /(<\s*\/?\s*(script|iframe|object|embed|svg|img|link|meta|style|base|form|body|html|video|audio)\b|javascript\s*:|vbscript\s*:|data\s*:\s*text\/html|<[^>]*\bon[a-z]+\s*=|["'`]\s*on[a-z]+\s*=|expression\s*\(|document\.cookie|eval\s*\()/i;
+    const SQLI_RE = /(\bunion\b\s+(all\s+)?\bselect\b|['"`]\s*(or|and)\s+['"`]?\w+['"`]?\s*=\s*['"`]?\w+|['"`]\s*(or|and)\s+\d+\s*=\s*\d+|\bor\b\s+1\s*=\s*1\b|['"`]\s*(or|and)\s+(true|false)\b|['"`]\s*;?\s*--|;\s*(drop|delete|insert|update|alter|truncate|create|exec|execute|grant|revoke)\b|\b(sleep|benchmark|pg_sleep|waitfor\s+delay|extractvalue|updatexml|load_file)\s*\(|\binto\s+(outfile|dumpfile)\b|\binformation_schema\b|\bxp_cmdshell\b|0x[0-9a-f]{8,}|\/\*[\s\S]*?\*\/)/i;
+    const XSS_RE = /(<\s*\/?\s*(script|iframe|object|embed|svg|img|link|meta|style|base|form|body|html|video|audio|math|applet)\b|javascript\s*:|vbscript\s*:|data\s*:\s*(text\/html|application\/javascript)|<[^>]*\bon[a-z]+\s*=|["'`\s]\bon[a-z]+\s*=|\b(srcdoc|formaction|xlink:href)\s*=|expression\s*\(|document\.(cookie|write|domain)|window\.location|\beval\s*\(|\bFunction\s*\(|String\.fromCharCode|set(Timeout|Interval)\s*\(\s*["'`]|__proto__|constructor\s*\.\s*prototype)/i;
+
+    function decodeSafe(v) {
+        try { return decodeURIComponent(v.replace(/\+/g, ' ')); } catch (e) { return v; }
+    }
+
+    function unescapeEntities(v) {
+        return v.replace(/&#x3c;/gi, '<').replace(/&#60;/g, '<').replace(/&lt;/gi, '<')
+            .replace(/&#x27;/gi, "'").replace(/&#39;/g, "'").replace(/&quot;/gi, '"');
+    }
 
     function detectarAmeaca(...valores) {
         for (const v of valores) {
-            const s = String(v == null ? '' : v);
-            if (SQLI_RE.test(s)) return 'SQL_INJECTION';
-            if (XSS_RE.test(s)) return 'XSS';
+            const raw = String(v == null ? '' : v);
+            if (raw.indexOf('\0') >= 0 || raw.toLowerCase().includes('%00')) return 'SQL_INJECTION';
+            const d1 = decodeSafe(raw);
+            const d2 = unescapeEntities(decodeSafe(d1));
+            for (const cand of [raw, d1, d2]) {
+                if (SQLI_RE.test(cand)) return 'SQL_INJECTION';
+                if (XSS_RE.test(cand)) return 'XSS';
+            }
         }
         return null;
+    }
+
+    function maskEmail(email) {
+        const s = String(email || '');
+        const idx = s.indexOf('@');
+        if (idx <= 0) return '***';
+        const loc = s.slice(0, idx);
+        const dom = s.slice(idx + 1);
+        const vis = loc.length > 2 ? loc.slice(0, 2) : loc.slice(0, 1);
+        return vis + '***@' + dom;
+    }
+
+    function secureHeaders(extra) {
+        const h = Object.assign({}, extra || {});
+        if (window.CLAEXCookies && typeof window.CLAEXCookies.getCsrfToken === 'function') {
+            h['X-CSRF-Token'] = window.CLAEXCookies.getCsrfToken();
+        }
+        return h;
     }
 
     function hashSenhaLocal(senha) {
@@ -79,6 +111,7 @@
     // =========================================================================
     const DB_KEY = 'claex_static_db_v10';
     const LIMIT_KEY = 'claex_login_attempts_v10';
+    const SEED_HASH = '$claex256$d982ce8e3c379c5f';
 
     function carregarDb() {
         try {
@@ -87,12 +120,12 @@
         } catch (e) {}
         const inicial = {
             cadastros: [
-                { id: 1, nome: 'Administrador CLAEX', email: 'admin@claex.com', senhaHash: hashSenhaLocal('1234'), tipo: 'administrador' },
-                { id: 2, nome: 'Prof. Carlos Mendes', email: 'carlos@claex.com', senhaHash: hashSenhaLocal('1234'), tipo: 'professor' },
-                { id: 3, nome: 'Profa. Helena Costa', email: 'helena@claex.com', senhaHash: hashSenhaLocal('1234'), tipo: 'professor' },
-                { id: 4, nome: 'Prof. Roberto Alves', email: 'roberto@claex.com', senhaHash: hashSenhaLocal('1234'), tipo: 'professor' },
-                { id: 5, nome: 'Profa. Marina Silva', email: 'marina@claex.com', senhaHash: hashSenhaLocal('1234'), tipo: 'professor' },
-                { id: 6, nome: 'Prof. Lucas Oliveira', email: 'lucas@claex.com', senhaHash: hashSenhaLocal('1234'), tipo: 'professor' }
+                { id: 1, nome: 'Administrador CLAEX', email: 'admin@claex.com', senhaHash: SEED_HASH, tipo: 'administrador' },
+                { id: 2, nome: 'Prof. Carlos Mendes', email: 'carlos@claex.com', senhaHash: SEED_HASH, tipo: 'professor' },
+                { id: 3, nome: 'Profa. Helena Costa', email: 'helena@claex.com', senhaHash: SEED_HASH, tipo: 'professor' },
+                { id: 4, nome: 'Prof. Roberto Alves', email: 'roberto@claex.com', senhaHash: SEED_HASH, tipo: 'professor' },
+                { id: 5, nome: 'Profa. Marina Silva', email: 'marina@claex.com', senhaHash: SEED_HASH, tipo: 'professor' },
+                { id: 6, nome: 'Prof. Lucas Oliveira', email: 'lucas@claex.com', senhaHash: SEED_HASH, tipo: 'professor' }
             ],
             materias: [
                 { id_materia: 1, nome_materia: 'Matemática' },
@@ -238,6 +271,8 @@
 
     window.API = {
         escapeHtml,
+        maskEmail,
+        detectarAmeaca,
         apiUrl,
         isStaticHost,
         isMobileOrApp,
@@ -277,11 +312,20 @@
             return localStorage.getItem(REMEMBER_KEY) !== 'false';
         },
 
-        logout() {
+        async logout() {
             usuarioAtual = null;
             sessionStorage.removeItem('claex_user');
             localStorage.removeItem(SESSION_KEY);
             sessionStorage.removeItem(SPLASH_SEEN_KEY);
+            if (!isStaticHost()) {
+                try {
+                    await fetch(apiUrl('/login/sair'), {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: secureHeaders()
+                    });
+                } catch (e) {}
+            }
             window.location.href = 'form_login.html?nosplash=1';
         },
 
@@ -582,10 +626,11 @@
         async login(login, senha, manterConectado = true) {
             return await tryBackendOrLocal(
                 async () => {
-                    const body = new URLSearchParams({ login, senha });
+                    const body = new URLSearchParams({ login, senha, manter: manterConectado ? 'true' : 'false' });
                     const response = await fetch(apiUrl('/login/entrar'), {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+                        credentials: 'same-origin',
+                        headers: secureHeaders({ 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }),
                         body
                     });
                     if (response.status === 405) throw new Error('STATIC_405');
@@ -653,6 +698,34 @@
                     return { ok: true, status: 200, retryAfter: 0, data: sessao };
                 }
             );
+        },
+
+        async loginDemo(perfil, manterConectado = true) {
+            const p = String(perfil || 'aluno').toLowerCase();
+            const db = carregarDb();
+            let alvo = null;
+            if (p === 'administrador' || p === 'admin') {
+                alvo = db.cadastros.find(c => isAdminRole(c.tipo)) || { id: 1, nome: 'Administrador CLAEX', email: 'admin@claex.com', tipo: 'administrador' };
+            } else if (p === 'professor') {
+                alvo = db.cadastros.find(c => isProfessorRole(c.tipo)) || { id: 2, nome: 'Prof. Carlos Mendes', email: 'carlos@claex.com', tipo: 'professor' };
+            } else {
+                alvo = db.cadastros.find(c => isAlunoRole(c.tipo));
+                if (!alvo) {
+                    const novoId = db.cadastros.reduce((m, c) => Math.max(m, Number(c.id) || 0), 0) + 1;
+                    alvo = { id: novoId, nome: 'Aluno CLAEX (3º Ano A)', email: 'aluno@claex.com', senhaHash: SEED_HASH, tipo: 'aluno' };
+                    db.cadastros.push(alvo);
+                    salvarDb(db);
+                }
+            }
+            const sessao = {
+                mensagem: 'Sessão de demonstração ativada!',
+                id: String(alvo.id),
+                nome: alvo.nome,
+                email: alvo.email,
+                tipo: alvo.tipo
+            };
+            window.API.setUsuarioAtual(sessao, manterConectado);
+            return { ok: true, status: 200, data: sessao };
         },
 
         // =====================================================================
@@ -1069,6 +1142,14 @@
         document.addEventListener('DOMContentLoaded', () => window.API.aplicarPermissoesUI());
     } else {
         window.API.aplicarPermissoesUI();
+    }
+
+    // Carrega automaticamente o Serviço de Cookies & Privacidade CLAEX em todas as páginas
+    if (!window.CLAEXCookies && typeof document !== 'undefined') {
+        const ckScript = document.createElement('script');
+        ckScript.src = './js/claex-cookies.js';
+        ckScript.defer = true;
+        document.head.appendChild(ckScript);
     }
 
     // Registra Service Worker usando caminho relativo './sw.js' para funcionar também em subpastas do GitHub Pages (/00/sw.js)

@@ -2,6 +2,8 @@
 <html lang="pt-br" data-surface="editorial" data-accent="lime">
 <head>
     <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self';">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CLAEX // Acesso &amp; Cadastro</title>
     <link rel="stylesheet" href="css/style.css">
@@ -504,13 +506,13 @@
                         Acesso Rápido de Demonstração (1 Toque):
                     </span>
                     <div class="quick-demo-grid">
-                        <button type="button" class="quick-demo-btn" onclick="acessoRapidoDemo('admin@claex.com', '1234')">
+                        <button type="button" class="quick-demo-btn" onclick="acessoRapidoPerfil('administrador')">
                             ⚡ Entrar ADM
                         </button>
-                        <button type="button" class="quick-demo-btn" onclick="acessoRapidoDemo('carlos@claex.com', '1234')">
+                        <button type="button" class="quick-demo-btn" onclick="acessoRapidoPerfil('professor')">
                             ⚡ Entrar Prof.
                         </button>
-                        <button type="button" class="quick-demo-btn" onclick="acessoRapidoAlunoDemo()">
+                        <button type="button" class="quick-demo-btn" onclick="acessoRapidoPerfil('aluno')">
                             ⚡ Entrar Aluno
                         </button>
                     </div>
@@ -539,7 +541,7 @@
                     <div id="formulario_login">
                         <div class="field-group">
                             <label for="login">Nome de Usuário ou E-mail</label>
-                            <input type="text" id="login" placeholder="Ex: admin@claex.com ou carlos@claex.com" autocomplete="username">
+                            <input type="text" id="login" placeholder="Seu e-mail institucional ou usuário" autocomplete="username">
                         </div>
 
                         <div class="field-group">
@@ -792,19 +794,13 @@
             executarLogin(loginDigitado, senhaDigitada);
         });
 
-        async function acessoRapidoDemo(email, senha) {
+        async function acessoRapidoPerfil(perfil) {
             alternarModoAuth('login');
-            inputLogin.value = email;
-            inputSenha.value = senha;
-            await executarLogin(email, senha);
-        }
-
-        async function acessoRapidoAlunoDemo() {
-            alternarModoAuth('login');
-            await window.API.cadastros.salvar('Aluno CLAEX (3º Ano A)', 'aluno@claex.com', '1234', 'aluno');
-            inputLogin.value = 'aluno@claex.com';
-            inputSenha.value = '1234';
-            await executarLogin('aluno@claex.com', '1234');
+            const manter = chkManter ? chkManter.checked : true;
+            const res = await window.API.loginDemo(perfil, manter);
+            if (res && res.ok && res.data) {
+                window.location.href = window.API.rotaInicialPorPerfil(res.data);
+            }
         }
 
         // Cadastro integrado na mesma página

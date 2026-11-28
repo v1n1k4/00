@@ -1,0 +1,10 @@
+User-agent: *
+Disallow: /tabela_cadastros.html
+Disallow: /config_sala.html
+Disallow: /form_nova_sala.html
+Disallow: /painel_professor.html
+Disallow: /login/
+Disallow: /cookies/
+Disallow: /form_cadastro-html/
+Allow: /index.html
+Allow: /form_login.html

@@ -33,9 +33,9 @@ jobs:
         working-directory: backend_python
         run: |
           pip install -r requirements.txt
-          uvicorn main:app --host 127.0.0.1 --port 8081 &
+          uvicorn main:app --host 127.0.0.1 --port 8081 --no-server-header &
           SERVER_PID=$!
-          sleep 3
+          sleep 4
           python3 security_test.py
           kill $SERVER_PID || true
 

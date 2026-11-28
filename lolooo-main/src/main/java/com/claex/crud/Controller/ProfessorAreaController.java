@@ -88,7 +88,7 @@ public class ProfessorAreaController {
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(e.getMessage());
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body("Erro ao salvar disponibilidade: " + e.getMessage());
+            return ResponseEntity.badRequest().body("Não foi possível salvar a disponibilidade informada.");
         }
     }
 
@@ -154,7 +154,7 @@ public class ProfessorAreaController {
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(e.getMessage());
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body("Erro ao vincular matéria: " + e.getMessage());
+            return ResponseEntity.badRequest().body("Não foi possível vincular a matéria informada.");
         }
     }
 

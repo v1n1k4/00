@@ -29,7 +29,7 @@ public class CorsConfig {
         CorsConfiguration cfg = new CorsConfiguration();
         cfg.setAllowedOriginPatterns(origins);
         cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
-        cfg.setAllowedHeaders(List.of("Content-Type", "X-Requested-With"));
+        cfg.setAllowedHeaders(List.of("Content-Type", "X-Requested-With", "X-CSRF-Token"));
         cfg.setExposedHeaders(List.of("Retry-After"));
         cfg.setAllowCredentials(true);
         cfg.setMaxAge(3600L);
