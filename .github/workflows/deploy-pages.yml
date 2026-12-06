@@ -26,17 +26,18 @@ jobs:
       - name: Checkout do repositório
         uses: actions/checkout@v4
 
-      - name: Preparar pacote estático + Manifesto PWA Android + Projeto ZIP
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build do site React
+        working-directory: web
         run: |
-          mkdir -p _site
-          cp -r lolooo-main/src/main/resources/static/* _site/
-          if [ -d lolooo-main/src/main/resources/static/.well-known ]; then
-            cp -r lolooo-main/src/main/resources/static/.well-known _site/
-          fi
-          if [ -f CLAEX-projeto-completo.zip ]; then
-            cp CLAEX-projeto-completo.zip _site/CLAEX-projeto-completo.zip
-          fi
-          touch _site/.nojekyll
+          npm ci
+          npm run build
+          touch dist/.nojekyll
 
       - name: Configurar GitHub Pages
         uses: actions/configure-pages@v5
@@ -44,7 +45,7 @@ jobs:
       - name: Enviar artefato do site
         uses: actions/upload-pages-artifact@v4
         with:
-          path: "_site"
+          path: "web/dist"
 
       - name: Aguardar indexação do artefato
         run: sleep 5
