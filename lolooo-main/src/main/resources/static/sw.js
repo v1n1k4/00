@@ -6,7 +6,7 @@
  *  - Chamadas de API (/login, /cookies, /salas, /grade, /form_cadastro-html, /professor):
  *    NUNCA são cacheadas em disco por segurança.
  */
-const CACHE_NAME = 'claex-pwa-v20';
+const CACHE_NAME = 'claex-pwa-v21';
 const STATIC_SHELL = [
   './',
   './form_login.html',
@@ -72,7 +72,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   event.respondWith(
-    fetch(req)
+    fetch(req, { cache: 'no-cache' })
       .then((res) => {
         if (res && res.status === 200 && url.origin === self.location.origin) {
           const copy = res.clone();
