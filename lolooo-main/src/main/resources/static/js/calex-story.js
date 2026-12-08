@@ -20,16 +20,8 @@
             if (window.scrollY > 40) userRolouPagina = true;
         }, { passive: true });
 
-        var checkPostIntroRedirect = function () {
-            if (isInstitutionalView || userRolouPagina) return;
-            var u = window.API && window.API.getUsuarioAtual ? window.API.getUsuarioAtual() : null;
-            var manter = window.API && window.API.isManterConectado ? window.API.isManterConectado() : true;
-            if (u && manter) {
-                window.location.replace(window.API.rotaInicialPorPerfil(u));
-            } else {
-                window.location.replace('form_login.html?nosplash=1');
-            }
-        };
+        // A index fica fixa: não redireciona automaticamente para login/cadastro.
+        var checkPostIntroRedirect = function () {};
 
         if (reduce) {
             intro.classList.add('is-on', 'is-done');
