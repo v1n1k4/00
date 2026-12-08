@@ -29,14 +29,22 @@ public class DataSeeder implements CommandLineRunner {
     @Autowired
     private PasswordService passwordService;
 
-    /** Senha inicial das contas de demonstração: vem da variável de ambiente, nunca fixa no código em produção. */
+    /** Senha inicial das contas iniciais: vem da variável de ambiente ou é gerada aleatoriamente (nunca '1234' fixo). */
     private String senhaSeed() {
         String env = System.getenv("CLAEX_SEED_PASSWORD");
-        return passwordService.hash(env != null && !env.isBlank() ? env : "1234");
+        if (env != null && !env.isBlank()) {
+            return passwordService.hash(env.trim());
+        }
+        byte[] rnd = new byte[18];
+        new java.security.SecureRandom().nextBytes(rnd);
+        String aleatoria = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(rnd);
+        return passwordService.hash(aleatoria);
     }
 
     @Override
     public void run(String... args) throws Exception {
+        String seedHash = senhaSeed();
+
         // 1. Garante matérias padrão do Ensino Médio
         List<String> materiasPadrao = List.of(
             "Português", "Matemática", "Física", "Química", "Biologia",
@@ -57,7 +65,7 @@ public class DataSeeder implements CommandLineRunner {
             CadastroEntity adm = new CadastroEntity();
             adm.setNome("Administrador CLAEX");
             adm.setEmail("admin@claex.com");
-            adm.setSenha(senhaSeed());
+            adm.setSenha(seedHash);
             adm.setTipo("administrador");
             cadastroRepository.save(adm);
         }
@@ -76,14 +84,18 @@ public class DataSeeder implements CommandLineRunner {
                 CadastroEntity c = new CadastroEntity();
                 c.setNome(pData[0]);
                 c.setEmail(pData[1]);
-                c.setSenha(senhaSeed());
+                c.setSenha(seedHash);
                 c.setTipo("professor");
                 cadastroRepository.save(c);
             }
         }
 
-        // 4. Sincroniza todos os cadastros do tipo professor com tbl_professor
+        // 4. Garante UUID em registros legados e sincroniza professores com tbl_professor
         for (CadastroEntity c : cadastroRepository.findAll()) {
+            if (c.getUuid() == null || c.getUuid().isBlank()) {
+                c.setUuid(java.util.UUID.randomUUID().toString());
+                cadastroRepository.save(c);
+            }
             if ("professor".equalsIgnoreCase(c.getTipo())) {
                 if (professorRepository.findByEmailProfessorIgnoreCase(c.getEmail()).isEmpty()) {
                     ProfessorEntity p = new ProfessorEntity();

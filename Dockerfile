@@ -50,6 +50,7 @@ RUN pip install --no-cache-dir --upgrade pip \
 #    e o front-end estático institucional (com manifesto PWA Android)
 COPY --chown=claexuser:claexgroup backend_python/main.py backend_python/security.py /app/
 COPY --chown=claexuser:claexgroup lolooo-main/src/main/resources/static/ /app/static/
+RUN rm -f /app/static/*.apk /app/static/*.zip
 
 # 5. Abandona o root: a aplicação roda como claexuser
 USER claexuser
@@ -58,7 +59,7 @@ EXPOSE 8081
 
 # 6. Healthcheck nativo usando apenas a biblioteca padrão do Python
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/materias/listar', timeout=3)" || exit 1
+    CMD python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health', timeout=3)" || exit 1
 
 # 7. Inicia o servidor ASGI Uvicorn na porta 8081
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8081", "--no-server-header"]

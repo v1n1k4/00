@@ -102,7 +102,8 @@ CSP = (
     "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; "
     "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; "
-    "img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self'; "
+    "img-src 'self' data: blob: https:; media-src 'self' blob:; "
+    "connect-src 'self' https://v1n1k4.github.io; "
     "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 )
 SECURITY_HEADERS = [
@@ -113,11 +114,23 @@ SECURITY_HEADERS = [
     (b"permissions-policy", b"camera=(), microphone=(), geolocation=(), payment=(), usb=()"),
     (b"x-permitted-cross-domain-policies", b"none"),
     (b"cross-origin-opener-policy", b"same-origin"),
+    (b"cross-origin-resource-policy", b"same-origin"),
 ]
-SENSITIVE_PATH_PREFIXES = ("/login", "/form_cadastro-html", "/cookies", "/professor")
+HSTS_HEADER = (b"strict-transport-security", b"max-age=31536000; includeSubDomains")
+SENSITIVE_PATH_PREFIXES = ("/login", "/form_cadastro-html", "/cookies", "/professor", "/auditoria")
+BLOCKED_INTERNAL_PREFIXES = (
+    "/actuator",
+    "/swagger-ui",
+    "/v3/api-docs",
+    "/h2-console",
+    "/docs",
+    "/redoc",
+    "/openapi.json",
+)
+BLOCKED_EXTENSIONS = (".zip", ".apk", ".aab", ".env", ".jks", ".keystore", ".sql")
 HIDDEN_RESPONSE_HEADERS = {b"server", b"x-powered-by", b"x-aspnet-version"}
 
-MAX_BODY = 1024 * 1024
+MAX_BODY = 256 * 1024
 
 
 def _parse_cookie_header(raw_cookie: str) -> list[tuple[str, str]]:
@@ -132,17 +145,27 @@ def _parse_cookie_header(raw_cookie: str) -> list[tuple[str, str]]:
 
 
 class SecurityMiddleware:
-    """Middleware ASGI puro: inspeciona Path, Query, Cookies e Corpo + oculta headers internos."""
+    """Middleware ASGI puro: HSTS/HTTPS, bloqueio de rotas internas, WAF SQLi/XSS e ocultação de Server."""
 
     def __init__(self, app):
         self.app = app
+        self.force_https = os.getenv("FORCE_HTTPS", "false").lower() == "true"
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
 
         path = scope.get("path", "") or ""
+        path_low = path.lower()
         is_sensitive = any(path.startswith(pref) for pref in SENSITIVE_PATH_PREFIXES)
+
+        hdr_map: dict[bytes, str] = {}
+        for hk, hv in scope.get("headers", []):
+            hdr_map[hk.lower()] = hv.decode("latin-1", errors="ignore")
+
+        scheme = scope.get("scheme", "http")
+        xf_proto = hdr_map.get(b"x-forwarded-proto", "").split(",")[0].strip().lower()
+        is_https = scheme == "https" or xf_proto == "https"
 
         async def send_com_headers(message):
             if message["type"] == "http.response.start":
@@ -156,11 +179,43 @@ class SecurityMiddleware:
                     if k not in existentes:
                         filtrados.append((k, v))
                         existentes.add(k)
+                if (is_https or self.force_https) and b"strict-transport-security" not in existentes:
+                    filtrados.append(HSTS_HEADER)
+                    existentes.add(b"strict-transport-security")
                 if is_sensitive and b"cache-control" not in existentes:
                     filtrados.append((b"cache-control", b"no-store, no-cache, must-revalidate, private"))
                     filtrados.append((b"pragma", b"no-cache"))
                 message["headers"] = filtrados
             await send(message)
+
+        # 0a) Redirecionamento HTTP -> HTTPS em produção (ex.: atrás de proxy TLS / Railway)
+        host_hdr = hdr_map.get(b"host", "")
+        is_local = host_hdr.startswith(("localhost", "127.0.0.1", "t"))
+        if self.force_https and not is_https and not is_local and host_hdr:
+            qs_raw = scope.get("query_string", b"").decode("latin-1")
+            target = f"https://{host_hdr}{path}" + (f"?{qs_raw}" if qs_raw else "")
+            await send_com_headers({
+                "type": "http.response.start",
+                "status": 308,
+                "headers": [(b"location", target.encode("latin-1")), (b"content-length", b"0")],
+            })
+            await send_com_headers({"type": "http.response.body", "body": b""})
+            return
+
+        # 0b) Fecha rotas administrativas/debug (/actuator, /swagger-ui, /h2-console) e arquivos binários (.zip/.apk)
+        if any(path_low == p or path_low.startswith(p + "/") for p in BLOCKED_INTERNAL_PREFIXES) or path_low.endswith(BLOCKED_EXTENSIONS):
+            body = b'{"erro":"Recurso nao encontrado."}'
+            await send_com_headers({
+                "type": "http.response.start",
+                "status": 404,
+                "headers": [
+                    (b"content-type", b"application/json; charset=utf-8"),
+                    (b"content-length", str(len(body)).encode()),
+                    (b"cache-control", b"no-store"),
+                ],
+            })
+            await send_com_headers({"type": "http.response.body", "body": body})
+            return
 
         # 1) URL path decodificado (contra SQLi/XSS em parâmetros de rota)
         ameaca_path = detectar_ameaca(path)
@@ -346,7 +401,7 @@ def mascarar_email(email: str | None) -> str:
 
 # ----------------------------------------------------------------- 5. Serviço de Cookies Assinados
 class CookieService:
-    """Serviço de emissão, validação HMAC-SHA256 e revogação de cookies seguros."""
+    """Serviço de emissão, validação HMAC-SHA256 e revogação server-side de cookies/tokens seguros."""
 
     AUTH_COOKIE = "claex_auth"
     CONSENT_COOKIE = "claex_consent"
@@ -355,6 +410,9 @@ class CookieService:
     def __init__(self, secret_key: str):
         self._secret = secret_key.encode("utf-8")
         self.secure_default = os.getenv("COOKIE_SECURE", "false").lower() == "true"
+        self._revogados: dict[str, int] = {}
+        self._min_iat_por_uid: dict[str, int] = {}
+        self._lock = threading.Lock()
 
     def is_secure(self, request=None) -> bool:
         if self.secure_default:
@@ -365,9 +423,17 @@ class CookieService:
                 return True
         return False
 
+    def _limpar_expirados(self, agora: int) -> None:
+        expirados = [jti for jti, exp in self._revogados.items() if exp < agora]
+        for jti in expirados:
+            self._revogados.pop(jti, None)
+
     def assinar(self, payload: dict, ttl_segundos: int) -> str:
+        agora = int(time.time())
         dados = dict(payload)
-        dados["exp"] = int(time.time()) + ttl_segundos
+        dados.setdefault("jti", secrets.token_urlsafe(18))
+        dados["iat"] = agora
+        dados["exp"] = agora + ttl_segundos
         raw = json.dumps(dados, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
         b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
         sig = hmac.new(self._secret, b64.encode("ascii"), hashlib.sha256).hexdigest()
@@ -385,17 +451,95 @@ class CookieService:
             dados = json.loads(base64.urlsafe_b64decode((b64 + pad).encode("ascii")).decode("utf-8"))
             if not isinstance(dados, dict):
                 return None
-            if int(dados.get("exp", 0)) < int(time.time()):
+            agora = int(time.time())
+            if int(dados.get("exp", 0)) < agora:
                 return None
+            jti = str(dados.get("jti") or "")
+            uid = str(dados.get("uid") or "")
+            iat = int(dados.get("iat", 0))
+            with self._lock:
+                self._limpar_expirados(agora)
+                if jti and jti in self._revogados:
+                    return None
+                if uid and uid in self._min_iat_por_uid and iat < self._min_iat_por_uid[uid]:
+                    return None
             return dados
         except Exception:
             return None
+
+    def revogar_token(self, token: str | None) -> None:
+        dados = self.verificar(token)
+        if not dados:
+            return
+        jti = str(dados.get("jti") or "")
+        exp = int(dados.get("exp") or (int(time.time()) + 3600))
+        if jti:
+            with self._lock:
+                self._revogados[jti] = exp
+
+    def revogar_usuario(self, uid: int | str) -> None:
+        with self._lock:
+            self._min_iat_por_uid[str(uid)] = int(time.time()) + 1
 
     @staticmethod
     def novo_csrf() -> str:
         return secrets.token_urlsafe(32)
 
 
+class EndpointRateLimiter:
+    """Rate limiter por IP/chave para endpoints custosos (motor NSGA-II, IA, recuperação de senha)."""
+
+    def __init__(self, max_reqs: int = 15, janela_segundos: int = 60):
+        self.max_reqs = max_reqs
+        self.janela = janela_segundos
+        self._hits: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def verificar(self, chave: str) -> int:
+        """Retorna 0 se permitido, ou segundos restantes (Retry-After) se excedeu o limite."""
+        agora = time.monotonic()
+        corte = agora - self.janela
+        with self._lock:
+            eventos = [t for t in self._hits.get(chave, []) if t > corte]
+            if len(eventos) >= self.max_reqs:
+                self._hits[chave] = eventos
+                return max(1, int(self.janela - (agora - eventos[0])))
+            eventos.append(agora)
+            self._hits[chave] = eventos
+            return 0
+
+
+class PasswordResetStore:
+    """Tokens temporários (15 min) de uso único para recuperação segura de senha."""
+
+    def __init__(self, ttl_segundos: int = 900):
+        self.ttl = ttl_segundos
+        self._tokens: dict[str, tuple[int, float]] = {}
+        self._lock = threading.Lock()
+
+    def emitir(self, uid: int) -> str:
+        tok = secrets.token_urlsafe(32)
+        h = hashlib.sha256(tok.encode("utf-8")).hexdigest()
+        agora = time.monotonic()
+        with self._lock:
+            self._tokens = {k: v for k, v in self._tokens.items() if v[1] > agora}
+            self._tokens[h] = (uid, agora + self.ttl)
+        return tok
+
+    def consumir(self, tok: str | None) -> int | None:
+        if not tok:
+            return None
+        h = hashlib.sha256(tok.strip().encode("utf-8")).hexdigest()
+        agora = time.monotonic()
+        with self._lock:
+            item = self._tokens.pop(h, None)
+            if not item or item[1] < agora:
+                return None
+            return item[0]
+
+
 NOME_VALIDO = re.compile(r"^[\w .'\-]{2,120}$", re.UNICODE)
+SALA_NOME_VALIDO = re.compile(r"^[\w .'\-()ºª/—–]{2,120}$", re.UNICODE)
 EMAIL_VALIDO = re.compile(r"^[\w.+\-]{1,64}@[\w\-]+(\.[\w\-]+)+$")
 TIPOS_VALIDOS = {"aluno", "professor", "administrador"}
+

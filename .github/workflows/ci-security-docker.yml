@@ -16,21 +16,27 @@ jobs:
       - name: Checkout do código
         uses: actions/checkout@v4
 
-      - name: Verificar que nenhum arquivo .env ou chave privada foi commitado
+      - name: Verificar ausência de segredos, keystores, .ZIP ou .APK públicos no repositório
         run: |
-          if git ls-files | grep -E '(^|/)\.env$|(^|/)\.env\.(local|prod)|\.keystore$|\.jks$'; then
-            echo "ERRO: Arquivo de segredo (.env / keystore) encontrado no repositório!"
+          if git ls-files | grep -E '(^|/)\.env$|(^|/)\.env\.(local|prod)|\.keystore$|\.jks$|\.zip$|\.apk$'; then
+            echo "ERRO: Arquivo proibido (.env / keystore / .zip / .apk) rastreado no repositório!"
             exit 1
           fi
-          echo "OK: Nenhum arquivo .env ou keystore rastreado pelo Git."
+          if git grep -nE 'AIza[0-9A-Za-z_-]{30,}|sk-(proj-)?[A-Za-z0-9_-]{30,}|ghp_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----' -- . ':!.github/workflows/ci-security-docker.yml'; then
+            echo "ERRO: Possível chave de API ou chave privada encontrada no código!"
+            exit 1
+          fi
+          echo "OK: Repositório limpo (sem .env, keystores, ZIP/APK públicos ou chaves hardcoded)."
 
-      - name: Configurar Python 3.12 e testar camadas de segurança (SQLi, XSS, 429 Rate Limit)
+      - name: Configurar Python 3.12 e testar camadas de segurança (RBAC, IDOR, SQLi, XSS, 429 Rate Limit)
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Executar suíte de segurança contra a API
         working-directory: backend_python
+        env:
+          CLAEX_SEED_PASSWORD: "ClaexSeed#2026!Secure"
         run: |
           pip install -r requirements.txt
           uvicorn main:app --host 127.0.0.1 --port 8081 --no-server-header &
@@ -46,9 +52,14 @@ jobs:
           java-version: "17"
           cache: "maven"
 
-      - name: Compilar pacote Java Spring Boot (lolooo-main)
+      - name: Compilar e testar pacote Java Spring Boot (lolooo-main)
         working-directory: lolooo-main
-        run: mvn -B -DskipTests package
+        env:
+          CLAEX_SEED_PASSWORD: "ClaexSeed#2026!Secure"
+        run: |
+          mkdir -p ~/.m2
+          printf '<settings><mirrors><mirror><id>gcs-central</id><url>https://maven-central.storage-download.googleapis.com/maven2/</url><mirrorOf>central</mirrorOf></mirror></mirrors></settings>\n' > ~/.m2/settings.xml
+          mvn -B test package
 
       - name: Validar build da imagem Docker principal
         run: docker build -t claex-app:ci .

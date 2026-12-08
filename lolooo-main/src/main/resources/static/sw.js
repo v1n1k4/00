@@ -6,7 +6,7 @@
  *  - Chamadas de API (/login, /cookies, /salas, /grade, /form_cadastro-html, /professor):
  *    NUNCA são cacheadas em disco por segurança.
  */
-const CACHE_NAME = 'claex-pwa-v21';
+const CACHE_NAME = 'claex-pwa-v22';
 const STATIC_SHELL = [
   './',
   './form_login.html',
@@ -43,7 +43,8 @@ const API_PREFIXES = [
   '/grade',
   '/materias',
   '/professores',
-  '/professor'
+  '/professor',
+  '/auditoria'
 ];
 
 self.addEventListener('install', (event) => {

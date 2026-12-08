@@ -53,8 +53,8 @@ public class DatabaseConfig {
             }
         }
 
-        // Fallback automático para banco local H2 persistente em arquivo
-        String urlH2 = "jdbc:h2:file:./data/claex_db;MODE=MySQL;DATABASE_TO_LOWER=TRUE;AUTO_SERVER=TRUE";
+        // Fallback automático para banco local H2 persistente em arquivo (sem abrir porta TCP externa)
+        String urlH2 = "jdbc:h2:file:./data/claex_db;MODE=MySQL;DATABASE_TO_LOWER=TRUE";
         System.out.println("[CLAEX DB] MySQL offline -> Usando banco de dados persistente local H2 (./data/claex_db)");
         return DataSourceBuilder.create()
                 .url(urlH2)

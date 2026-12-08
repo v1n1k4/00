@@ -47,13 +47,31 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Compilar APK com Gradle (com espelho Google Maven Central para evitar 429)
+      - name: Compilar APK com R8 ativo e assinatura via GitHub Secrets (keystore fora do repositório)
         working-directory: android
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           sed -i 's|mavenCentral()|maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }|g' build.gradle ../node_modules/@capacitor/android/capacitor/build.gradle
+          # Ativa ofuscação/minificação R8 (minifyEnabled true) no buildType release
+          sed -i 's/minifyEnabled false/minifyEnabled true/g' app/build.gradle || true
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --max-workers=2
-          cp app/build/outputs/apk/debug/app-debug.apk ../CLAEX-android-debug.apk
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > /tmp/claex-release.jks
+            ./gradlew assembleRelease --no-daemon --max-workers=2 \
+              -Pandroid.injected.signing.store.file=/tmp/claex-release.jks \
+              -Pandroid.injected.signing.store.password="$KEYSTORE_PASS" \
+              -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="${KEY_PASS:-$KEYSTORE_PASS}"
+            rm -f /tmp/claex-release.jks
+            cp app/build/outputs/apk/release/app-release.apk ../CLAEX-android-debug.apk
+          else
+            ./gradlew assembleDebug --no-daemon --max-workers=2
+            cp app/build/outputs/apk/debug/app-debug.apk ../CLAEX-android-debug.apk
+          fi
 
       - name: Publicar APK como Artefato no GitHub Actions
         uses: actions/upload-artifact@v4

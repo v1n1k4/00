@@ -14,5 +14,7 @@ public interface CadastroRepository extends JpaRepository<CadastroEntity, Long> 
 
     Optional<CadastroEntity> findByNomeOrEmail(String nome, String email);
 
-  
+    Optional<CadastroEntity> findByUuid(String uuid);
+
+    long countByTipoIgnoreCase(String tipo);
 }

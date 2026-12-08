@@ -269,7 +269,7 @@
             chip.addEventListener('click', () => {
                 const cmd = chip.getAttribute('data-claude-cmd');
                 const writeLine = (promptCmd, detailText) => {
-                    outputEl.innerHTML = `<span style="color:var(--neon-lime)">❯ claude</span> ${promptCmd}<br/><span class="cli-typed-result"></span>`;
+                    outputEl.textContent = ""; const _pSpan = document.createElement("span"); _pSpan.style.color = "var(--neon-lime)"; _pSpan.textContent = "❯ claude "; const _cmdTxt = document.createTextNode(String(promptCmd || "")); const _br = document.createElement("br"); const _resSpan = document.createElement("span"); _resSpan.className = "cli-typed-result"; outputEl.append(_pSpan, _cmdTxt, _br, _resSpan);
                     const typedEl = outputEl.querySelector('.cli-typed-result');
                     if (window.MotionUI) {
                         window.MotionUI.textScramble(typedEl, detailText, 380);

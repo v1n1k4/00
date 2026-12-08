@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -20,8 +21,7 @@ import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 
 /**
- * Serviço de Cookies Seguros (HMAC-SHA256 + HttpOnly + SameSite=Lax + Anti-CSRF).
- * Usa exclusivamente bibliotecas padrão do JDK (compatível com Spring Boot 3 e 4).
+ * Serviço de Cookies Seguros (HMAC-SHA256 + HttpOnly + SameSite=Lax + Revogação Server-Side).
  */
 @Service
 public class CookieService {
@@ -33,6 +33,9 @@ public class CookieService {
     private final byte[] secretKey;
     private final boolean secureDefault;
     private final SecureRandom random = new SecureRandom();
+    private final Map<String, Long> revogados = new ConcurrentHashMap<>();
+    private final Map<String, Long> minIatPorUid = new ConcurrentHashMap<>();
+    private final Map<String, long[]> resetTokens = new ConcurrentHashMap<>();
 
     public CookieService() {
         String envSecret = System.getenv("SECRET_KEY");
@@ -54,10 +57,22 @@ public class CookieService {
         return req.isSecure() || (proto != null && proto.equalsIgnoreCase("https"));
     }
 
+    public String extrairToken(HttpServletRequest req) {
+        if (req == null) return null;
+        String authHdr = req.getHeader("Authorization");
+        if (authHdr != null && authHdr.regionMatches(true, 0, "Bearer ", 0, 7)) {
+            return authHdr.substring(7).trim();
+        }
+        return lerCookie(req, AUTH_COOKIE);
+    }
+
     public String assinar(Map<String, Object> payload, long ttlSegundos) {
         try {
+            long agora = Instant.now().getEpochSecond();
             Map<String, Object> copy = new HashMap<>(payload);
-            copy.put("exp", Instant.now().getEpochSecond() + ttlSegundos);
+            copy.putIfAbsent("jti", novoCsrfToken());
+            copy.put("iat", agora);
+            copy.put("exp", agora + ttlSegundos);
             StringBuilder sb = new StringBuilder();
             for (Map.Entry<String, Object> entry : copy.entrySet()) {
                 if (sb.length() > 0) sb.append('&');
@@ -97,10 +112,63 @@ public class CookieService {
                     dados.put(k, v);
                 }
             }
+            long agora = Instant.now().getEpochSecond();
             Object expObj = dados.get("exp");
             long exp = expObj != null ? Long.parseLong(String.valueOf(expObj)) : 0L;
-            if (exp < Instant.now().getEpochSecond()) return null;
+            if (exp < agora) return null;
+
+            revogados.entrySet().removeIf(e -> e.getValue() < agora);
+            String jti = dados.get("jti") != null ? String.valueOf(dados.get("jti")) : "";
+            if (!jti.isEmpty() && revogados.containsKey(jti)) return null;
+
+            String uid = dados.get("uid") != null ? String.valueOf(dados.get("uid")) : "";
+            long iat = dados.get("iat") != null ? Long.parseLong(String.valueOf(dados.get("iat"))) : 0L;
+            Long minIat = !uid.isEmpty() ? minIatPorUid.get(uid) : null;
+            if (minIat != null && iat < minIat) return null;
+
             return dados;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public void revogarToken(String token) {
+        Map<String, Object> dados = verificar(token);
+        if (dados == null) return;
+        String jti = dados.get("jti") != null ? String.valueOf(dados.get("jti")) : "";
+        long exp = dados.get("exp") != null
+                ? Long.parseLong(String.valueOf(dados.get("exp")))
+                : Instant.now().getEpochSecond() + 3600;
+        if (!jti.isEmpty()) {
+            revogados.put(jti, exp);
+        }
+    }
+
+    public void revogarUsuario(Long uid) {
+        if (uid != null) {
+            minIatPorUid.put(String.valueOf(uid), Instant.now().getEpochSecond() + 1);
+        }
+    }
+
+    public String emitirTokenRecuperacao(Long uid) {
+        String raw = novoCsrfToken();
+        try {
+            String h = sha256Hex(raw);
+            long exp = Instant.now().getEpochSecond() + 900L; // 15 min
+            resetTokens.entrySet().removeIf(e -> e.getValue()[1] < Instant.now().getEpochSecond());
+            resetTokens.put(h, new long[] { uid, exp });
+            return raw;
+        } catch (Exception e) {
+            throw new IllegalStateException("Falha ao emitir token de recuperação.");
+        }
+    }
+
+    public Long consumirTokenRecuperacao(String rawToken) {
+        if (rawToken == null || rawToken.isBlank()) return null;
+        try {
+            long[] par = resetTokens.remove(sha256Hex(rawToken.trim()));
+            if (par == null || par[1] < Instant.now().getEpochSecond()) return null;
+            return par[0];
         } catch (Exception e) {
             return null;
         }
@@ -149,6 +217,14 @@ public class CookieService {
         String dom = email.substring(at + 1);
         String vis = local.length() > 2 ? local.substring(0, 2) : local.substring(0, Math.min(1, local.length()));
         return vis + "***@" + dom;
+    }
+
+    private String sha256Hex(String input) throws Exception {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        byte[] raw = md.digest(input.getBytes(StandardCharsets.UTF_8));
+        StringBuilder sb = new StringBuilder(raw.length * 2);
+        for (byte b : raw) sb.append(String.format("%02x", b));
+        return sb.toString();
     }
 
     private String hmacHex(String input) throws Exception {

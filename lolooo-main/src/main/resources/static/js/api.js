@@ -101,17 +101,29 @@
     }
 
     function validarForcaSenha(senha) {
-        if (!senha || senha.length < 4) return 'A senha deve ter pelo menos 4 caracteres.';
+        if (!senha || senha.length < 8) return 'A senha deve ter pelo menos 8 caracteres.';
         if (senha.length > 72) return 'A senha deve ter no máximo 72 caracteres.';
+        if (!/[A-Za-z]/.test(senha) || !/\d/.test(senha)) return 'A senha deve conter letras e números.';
         return null;
     }
 
+    function novoUuidLocal() {
+        if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+            return crypto.randomUUID();
+        }
+        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+            const r = (Math.random() * 16) | 0;
+            return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+        });
+    }
+
     // =========================================================================
-    // BANCO DE DADOS LOCAL (localStorage) PARA GITHUB PAGES / APK OFFLINE
+    // BANCO DE DADOS LOCAL (apenas para exibição institucional em host estático)
     // =========================================================================
-    const DB_KEY = 'claex_static_db_v10';
-    const LIMIT_KEY = 'claex_login_attempts_v10';
-    const SEED_HASH = '$claex256$d982ce8e3c379c5f';
+    const DB_KEY = 'claex_static_db_v11';
+    const LIMIT_KEY = 'claex_login_attempts_v11';
+    // Contas internas estáticas não possuem senha padrão '1234' (bloqueadas contra login direto)
+    const DISABLED_HASH = '$claex_locked_account$';
 
     function carregarDb() {
         try {
@@ -120,12 +132,12 @@
         } catch (e) {}
         const inicial = {
             cadastros: [
-                { id: 1, nome: 'Administrador CLAEX', email: 'admin@claex.com', senhaHash: SEED_HASH, tipo: 'administrador' },
-                { id: 2, nome: 'Prof. Carlos Mendes', email: 'carlos@claex.com', senhaHash: SEED_HASH, tipo: 'professor' },
-                { id: 3, nome: 'Profa. Helena Costa', email: 'helena@claex.com', senhaHash: SEED_HASH, tipo: 'professor' },
-                { id: 4, nome: 'Prof. Roberto Alves', email: 'roberto@claex.com', senhaHash: SEED_HASH, tipo: 'professor' },
-                { id: 5, nome: 'Profa. Marina Silva', email: 'marina@claex.com', senhaHash: SEED_HASH, tipo: 'professor' },
-                { id: 6, nome: 'Prof. Lucas Oliveira', email: 'lucas@claex.com', senhaHash: SEED_HASH, tipo: 'professor' }
+                { id: 1, uuid: '00000000-0000-4000-8000-000000000001', nome: 'Administrador CLAEX', email: 'admin@claex.com', senhaHash: DISABLED_HASH, tipo: 'administrador' },
+                { id: 2, uuid: '00000000-0000-4000-8000-000000000002', nome: 'Prof. Carlos Mendes', email: 'carlos@claex.com', senhaHash: DISABLED_HASH, tipo: 'professor' },
+                { id: 3, uuid: '00000000-0000-4000-8000-000000000003', nome: 'Profa. Helena Costa', email: 'helena@claex.com', senhaHash: DISABLED_HASH, tipo: 'professor' },
+                { id: 4, uuid: '00000000-0000-4000-8000-000000000004', nome: 'Prof. Roberto Alves', email: 'roberto@claex.com', senhaHash: DISABLED_HASH, tipo: 'professor' },
+                { id: 5, uuid: '00000000-0000-4000-8000-000000000005', nome: 'Profa. Marina Silva', email: 'marina@claex.com', senhaHash: DISABLED_HASH, tipo: 'professor' },
+                { id: 6, uuid: '00000000-0000-4000-8000-000000000006', nome: 'Prof. Lucas Oliveira', email: 'lucas@claex.com', senhaHash: DISABLED_HASH, tipo: 'professor' }
             ],
             materias: [
                 { id_materia: 1, nome_materia: 'Matemática' },
@@ -196,13 +208,11 @@
             });
         }
 
-        // Embaralha levemente quando o usuário clica em "Otimizar Grade" para gerar nova combinação sem conflitos
         const offset = embaralhar ? Math.floor(Math.random() * Math.max(1, pool.length)) : (Number(idSala) || 0);
         const matriz = [];
         for (let dia = 0; dia < 5; dia++) {
             const col = [];
             for (let aula = 0; aula < q; aula++) {
-                // Distribui em blocos de no máximo 2 aulas seguidas (respeita restrição NSGA-II)
                 const idx = (offset + dia * 3 + Math.floor(aula / 2)) % pool.length;
                 const item = pool[idx];
                 col.push({
@@ -220,20 +230,30 @@
         return matriz;
     }
 
-    // Executa chamada HTTP real; se falhar por 404/405 em host estático ou erro de rede, usa fallback local
+    // Executa chamada HTTP real; NUNCA faz fallback para mock quando o back-end retorna erro HTTP de segurança (400/401/403/429)
     async function tryBackendOrLocal(fnHttp, fnLocal) {
         if (isStaticHost()) {
             return await fnLocal();
         }
         try {
-            const res = await fnHttp();
-            if (res && (res.status === 405 || (res.status === 404 && isStaticHost()))) {
+            return await fnHttp();
+        } catch (err) {
+            if (err && err.isHttpAuthError) {
+                throw err;
+            }
+            if (err && err.message === 'STATIC_405') {
                 return await fnLocal();
             }
-            return res;
-        } catch (err) {
+            // Falha de rede real quando nenhum servidor está rodando localmente
             return await fnLocal();
         }
+    }
+
+    function httpError(status, msg) {
+        const e = new Error(msg || ('HTTP ' + status));
+        e.status = status;
+        e.isHttpAuthError = true;
+        return e;
     }
 
     function isAdminRole(tipo) {
@@ -249,8 +269,13 @@
         return (tipo || '').toLowerCase() === 'aluno';
     }
 
-    const SESSION_KEY = 'claex_user_session_v10';
-    const REMEMBER_KEY = 'claex_remember_me_v10';
+    // Remove qualquer sessão legada que estivesse salva em localStorage (proteção contra roubo de sessão via XSS)
+    try {
+        localStorage.removeItem('claex_user_session_v10');
+        localStorage.removeItem('claex_static_db_v10');
+    } catch (e) {}
+
+    const REMEMBER_KEY = 'claex_remember_me_v11';
     const SPLASH_SEEN_KEY = 'claex_splash_seen_v10';
 
     function isMobileOrApp() {
@@ -280,14 +305,10 @@
 
         getUsuarioAtual() {
             if (!usuarioAtual) {
-                const salvoLocal = localStorage.getItem(SESSION_KEY) || sessionStorage.getItem('claex_user');
-                if (salvoLocal) {
+                const salvoTab = sessionStorage.getItem('claex_user');
+                if (salvoTab) {
                     try {
-                        usuarioAtual = JSON.parse(salvoLocal);
-                        // Garante sincronia entre localStorage e sessionStorage para login automático ao reabrir o app
-                        if (usuarioAtual && localStorage.getItem(REMEMBER_KEY) !== 'false') {
-                            localStorage.setItem(SESSION_KEY, JSON.stringify(usuarioAtual));
-                        }
+                        usuarioAtual = JSON.parse(salvoTab);
                     } catch (e) {
                         usuarioAtual = null;
                     }
@@ -296,37 +317,96 @@
             return usuarioAtual;
         },
 
-        setUsuarioAtual(user, manterConectado = true) {
-            usuarioAtual = user;
-            const json = JSON.stringify(user);
-            sessionStorage.setItem('claex_user', json);
-            localStorage.setItem(REMEMBER_KEY, manterConectado ? 'true' : 'false');
-            if (manterConectado) {
-                localStorage.setItem(SESSION_KEY, json);
-            } else {
-                localStorage.removeItem(SESSION_KEY);
+        setUsuarioAtual(user, manterConectado = false) {
+            if (!user) {
+                usuarioAtual = null;
+                sessionStorage.removeItem('claex_user');
+                return;
             }
+            // Armazena apenas metadados mínimos de UI em sessionStorage (nunca token de autenticação nem localStorage)
+            const seguro = {
+                id: user.id,
+                uuid: user.uuid || null,
+                nome: user.nome,
+                emailMascarado: maskEmail(user.email || user.emailMascarado || ''),
+                tipo: user.tipo
+            };
+            usuarioAtual = seguro;
+            sessionStorage.setItem('claex_user', JSON.stringify(seguro));
+            try { localStorage.setItem(REMEMBER_KEY, manterConectado ? 'true' : 'false'); } catch (e) {}
         },
 
         isManterConectado() {
-            return localStorage.getItem(REMEMBER_KEY) !== 'false';
+            return localStorage.getItem(REMEMBER_KEY) === 'true';
         },
 
         async logout() {
             usuarioAtual = null;
             sessionStorage.removeItem('claex_user');
-            localStorage.removeItem(SESSION_KEY);
             sessionStorage.removeItem(SPLASH_SEEN_KEY);
+            try { localStorage.removeItem(REMEMBER_KEY); } catch (e) {}
             if (!isStaticHost()) {
                 try {
                     await fetch(apiUrl('/login/sair'), {
                         method: 'POST',
-                        credentials: 'same-origin',
+                        credentials: 'include',
                         headers: secureHeaders()
                     });
                 } catch (e) {}
             }
             window.location.href = 'form_login.html?nosplash=1';
+        },
+
+        async excluirMinhaConta() {
+            if (!window.confirm('LGPD — Deseja excluir permanentemente sua conta e seus dados pessoais do CLAEX?')) {
+                return;
+            }
+            const res = await tryBackendOrLocal(
+                async () => {
+                    const r = await fetch(apiUrl('/login/minha-conta?confirmar=true'), {
+                        method: 'DELETE',
+                        credentials: 'include',
+                        headers: secureHeaders({ 'X-Confirm-Delete': 'true' })
+                    });
+                    if (r.status === 405) throw new Error('STATIC_405');
+                    let body = {};
+                    try { body = await r.json(); } catch (e) {}
+                    return { ok: r.ok, status: r.status, msg: body.erro || body.mensagem || '' };
+                },
+                async () => {
+                    const u = window.API.getUsuarioAtual();
+                    if (!u) return { ok: false, status: 401, msg: 'Autenticação obrigatória.' };
+                    const db = carregarDb();
+                    db.cadastros = db.cadastros.filter(c => String(c.id) !== String(u.id));
+                    salvarDb(db);
+                    return { ok: true, status: 200, msg: 'Conta excluída conforme a LGPD.' };
+                }
+            );
+            if (res && res.ok) {
+                await window.API.logout();
+            } else if (res && res.msg) {
+                alert(res.msg);
+            }
+        },
+
+        async recuperarSenha(email) {
+            return await tryBackendOrLocal(
+                async () => {
+                    const body = new URLSearchParams({ email: String(email || '').trim() });
+                    const r = await fetch(apiUrl('/login/recuperar-senha'), {
+                        method: 'POST',
+                        credentials: 'include',
+                        headers: secureHeaders({ 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }),
+                        body
+                    });
+                    if (r.status === 405) throw new Error('STATIC_405');
+                    return await r.json();
+                },
+                async () => ({
+                    ok: true,
+                    mensagem: 'Se o e-mail estiver cadastrado, as instruções de redefinição (válidas por 15 minutos) foram enviadas.'
+                })
+            );
         },
 
         isAdmin() {
@@ -371,7 +451,6 @@
                     { href: 'grade.html', label: 'Grades Horárias', side: '03 // Consultar Grades' }
                 ];
             }
-            // Perfil Aluno (apenas salas e grades)
             return [
                 { href: 'listar_sala.html', label: 'Minhas Salas', side: '01 // Salas & Turmas' },
                 { href: 'grade.html', label: 'Grade Horária', side: '02 // Minha Grade de Aulas' }
@@ -381,7 +460,7 @@
         protegerPagina(tiposPermitidos = []) {
             const user = window.API.getUsuarioAtual();
             if (!user) {
-                window.location.href = "form_login.html";
+                window.location.href = "form_login.html?nosplash=1";
                 return false;
             }
             const tipoUser = (user.tipo || '').toLowerCase();
@@ -391,7 +470,7 @@
             if (permitidos.length > 0) {
                 const autorizado = permitidos.includes(tipoUser) || (aceitaAdmin && isAdminRole(tipoUser));
                 if (!autorizado) {
-                    alert("Acesso restrito: seu perfil (" + user.tipo.toUpperCase() + ") visualiza apenas as abas permitidas.");
+                    alert("Acesso restrito: seu perfil (" + user.tipo.toUpperCase() + ") não possui permissão para este módulo.");
                     window.location.href = rotaInicialPorPerfil(user);
                     return false;
                 }
@@ -407,10 +486,8 @@
             const aluno = isAlunoRole(tipo);
             const paginaAtual = (location.pathname.split('/').pop() || 'index.html').toLowerCase();
 
-            // 1. Reconstrói as abas superiores (.dock-links) e menu lateral (#side-menu) apenas com as abas do perfil
             const abas = window.API.obterAbasPorPerfil(user);
 
-            // Em index.html sem login, mantém âncoras da landing mas adiciona acesso rápido; se logado, mostra as abas do perfil + barra mobile
             const dockNav = document.querySelector(".dock-links");
             if (dockNav && (user || paginaAtual !== 'index.html')) {
                 dockNav.innerHTML = abas.map(a => {
@@ -422,21 +499,24 @@
 
             const sideMenu = document.getElementById("side-menu");
             if (sideMenu) {
-                const badgePerfil = user ? (admin ? 'PERFIL: ADMINISTRADOR (ACESSO TOTAL)' : (prof ? 'PERFIL: PROFESSOR' : 'PERFIL: ALUNO')) : 'VISITANTE // NÃO AUTENTICADO';
+                const badgePerfil = user ? (admin ? 'PERFIL: ADMINISTRADOR' : (prof ? 'PERFIL: PROFESSOR' : 'PERFIL: ALUNO')) : 'VISITANTE // NÃO AUTENTICADO';
                 sideMenu.innerHTML = `
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
                         <div class="brand-logo">CLAEX</div>
                         <button class="close-menu btn-ghost" style="padding: 6px 12px; font-size: 1rem;" aria-label="Fechar Menu">✕</button>
                     </div>
                     <div class="telemetry-tag" style="margin-bottom: 10px;">${badgePerfil}</div>
-                    ${user ? `<div style="font-family: var(--font-mono); font-size: 0.78rem; font-weight: 700; margin-bottom: 14px; padding: 8px 10px; background: var(--white); border: 2px solid var(--ink);">👤 ${escapeHtml(user.nome)}<br><span style="font-size:0.68rem;color:var(--text-muted);">${escapeHtml(user.email || '')}</span></div>` : ''}
+                    ${user ? `<div style="font-family: var(--font-mono); font-size: 0.78rem; font-weight: 700; margin-bottom: 14px; padding: 8px 10px; background: var(--white); border: 2px solid var(--ink);">👤 ${escapeHtml(user.nome)}<br><span style="font-size:0.68rem;color:var(--text-muted);">${escapeHtml(user.emailMascarado || '')}</span></div>` : ''}
                     <div class="telemetry-tag" style="background: var(--ink); color: var(--white); margin-bottom: 6px;">Abas do Seu Perfil</div>
                     ${abas.map(a => {
                         const baseHref = a.href.split('?')[0].toLowerCase();
                         const ativo = paginaAtual === baseHref ? ' style="background: var(--yellow); color: var(--ink);"' : '';
                         return `<a href="${a.href}" class="side-link"${ativo}>${escapeHtml(a.side)}</a>`;
                     }).join('')}
-                    ${user ? `<button type="button" id="btn-sair-side" class="btn-ghost" style="margin-top: 18px; width: 100%; color: #B91C1C; border-color: #0F172A;"> encerrar sessão (sair) </button>` : `<a href="form_login.html" class="btn-neon" style="margin-top: 18px; text-align: center;">Entrar / Cadastrar</a>`}
+                    ${user ? `
+                        <button type="button" id="btn-sair-side" class="btn-ghost" style="margin-top: 18px; width: 100%; color: #B91C1C; border-color: #0F172A;">Encerrar sessão (sair)</button>
+                        <button type="button" id="btn-excluir-conta-lgpd" class="btn-ghost" style="margin-top: 8px; width: 100%; font-size: 0.72rem; color: var(--text-muted);">Excluir minha conta (LGPD)</button>
+                    ` : `<a href="form_login.html" class="btn-neon" style="margin-top: 18px; text-align: center;">Entrar / Cadastrar</a>`}
                 `;
                 const closeBtn = sideMenu.querySelector('.close-menu');
                 const overlay = document.querySelector('.menu-overlay');
@@ -532,10 +612,11 @@
             async salvar(nome, email, senha, tipo) {
                 return await tryBackendOrLocal(
                     async () => {
-                        const body = new URLSearchParams({ nome, email, senha, tipo });
+                        const body = new URLSearchParams({ nome, email, senha, tipo: tipo || 'aluno' });
                         const response = await fetch(apiUrl('/form_cadastro-html/salvar'), {
                             method: 'POST',
-                            headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+                            credentials: 'include',
+                            headers: secureHeaders({ 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }),
                             body
                         });
                         if (response.status === 405) throw new Error('STATIC_405');
@@ -554,15 +635,19 @@
                         const db = carregarDb();
                         const emailLimpo = (email || '').trim().toLowerCase();
                         if (db.cadastros.some(c => (c.email || '').toLowerCase() === emailLimpo)) {
-                            return { ok: false, status: 400, msg: 'O e-mail informado já está cadastrado!' };
+                            return { ok: false, status: 400, msg: 'Não foi possível concluir o cadastro com os dados informados.' };
                         }
+                        // Registro público SEMPRE cria conta ALUNO
+                        const tipoFinal = (window.API.isAdmin() && ['aluno', 'professor', 'administrador'].includes((tipo || '').toLowerCase()))
+                            ? tipo.toLowerCase() : 'aluno';
                         const novoId = db.cadastros.reduce((m, c) => Math.max(m, Number(c.id) || 0), 0) + 1;
                         db.cadastros.push({
                             id: novoId,
+                            uuid: novoUuidLocal(),
                             nome: (nome || '').trim(),
                             email: emailLimpo,
                             senhaHash: hashSenhaLocal(senha),
-                            tipo: (tipo || 'aluno').toLowerCase()
+                            tipo: tipoFinal
                         });
                         salvarDb(db);
                         return { ok: true, status: 200, msg: 'Cadastro realizado com sucesso!' };
@@ -572,20 +657,32 @@
             async listar() {
                 return await tryBackendOrLocal(
                     async () => {
-                        const response = await fetch(apiUrl('/form_cadastro-html/listar'));
-                        if (!response.ok) throw new Error('STATIC_FALLBACK');
+                        const response = await fetch(apiUrl('/form_cadastro-html/listar'), {
+                            credentials: 'include',
+                            headers: secureHeaders()
+                        });
+                        if (response.status === 405) throw new Error('STATIC_405');
+                        if (!response.ok) throw httpError(response.status, 'Acesso negado à listagem de cadastros.');
                         return await response.json();
                     },
-                    async () => carregarDb().cadastros.map(c => ({ id: c.id, nome: c.nome, email: c.email, tipo: c.tipo }))
+                    async () => {
+                        if (!window.API.getUsuarioAtual()) throw httpError(401, 'Autenticação obrigatória.');
+                        if (!window.API.isAdmin()) throw httpError(403, 'Acesso restrito a administradores.');
+                        return carregarDb().cadastros.map(c => ({ id: c.id, uuid: c.uuid, nome: c.nome, email: c.email, tipo: c.tipo }));
+                    }
                 );
             },
             async atualizar(id, nome, senha, tipo) {
                 return await tryBackendOrLocal(
                     async () => {
-                        const body = new URLSearchParams({ nome, senha, tipo });
+                        const params = { nome: nome || '' };
+                        if (senha) params.senha = senha;
+                        if (tipo) params.tipo = tipo;
+                        const body = new URLSearchParams(params);
                         const response = await fetch(apiUrl(`/form_cadastro-html/atualizar/${encodeURIComponent(id)}`), {
                             method: 'PUT',
-                            headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+                            credentials: 'include',
+                            headers: secureHeaders({ 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }),
                             body
                         });
                         if (response.status === 405) throw new Error('STATIC_405');
@@ -593,14 +690,23 @@
                         return { ok: response.ok, status: response.status, msg: text };
                     },
                     async () => {
+                        const caller = window.API.getUsuarioAtual();
+                        if (!caller) return { ok: false, status: 401, msg: 'Autenticação obrigatória.' };
                         const ameaca = detectarAmeaca(nome, tipo);
                         if (ameaca) return { ok: false, status: 400, msg: `Bloqueado (${ameaca})` };
                         const db = carregarDb();
-                        const item = db.cadastros.find(c => String(c.id) === String(id));
+                        const item = db.cadastros.find(c => String(c.id) === String(id) || String(c.uuid) === String(id));
                         if (!item) return { ok: false, status: 404, msg: 'Cadastro não encontrado.' };
+                        if (!window.API.isAdmin() && String(item.id) !== String(caller.id)) {
+                            return { ok: false, status: 403, msg: 'Operação não autorizada.' };
+                        }
+                        if (senha) {
+                            const errPwd = validarForcaSenha(senha);
+                            if (errPwd) return { ok: false, status: 400, msg: errPwd };
+                            item.senhaHash = hashSenhaLocal(senha);
+                        }
                         if (nome) item.nome = nome.trim();
-                        if (senha) item.senhaHash = hashSenhaLocal(senha);
-                        if (tipo) item.tipo = tipo.toLowerCase();
+                        if (tipo && window.API.isAdmin()) item.tipo = tipo.toLowerCase();
                         salvarDb(db);
                         return { ok: true, status: 200, msg: 'Atualizado com sucesso!' };
                     }
@@ -609,13 +715,20 @@
             async deletar(id) {
                 return await tryBackendOrLocal(
                     async () => {
-                        const response = await fetch(apiUrl(`/form_cadastro-html/deletar/${id}`), { method: 'DELETE' });
+                        const response = await fetch(apiUrl(`/form_cadastro-html/deletar/${encodeURIComponent(id)}?confirmar=true`), {
+                            method: 'DELETE',
+                            credentials: 'include',
+                            headers: secureHeaders({ 'X-Confirm-Delete': 'true' })
+                        });
                         if (response.status === 405) throw new Error('STATIC_405');
-                        return { ok: response.ok, status: response.status };
+                        const text = await response.text();
+                        return { ok: response.ok, status: response.status, msg: text };
                     },
                     async () => {
+                        if (!window.API.getUsuarioAtual()) return { ok: false, status: 401, msg: 'Autenticação obrigatória.' };
+                        if (!window.API.isAdmin()) return { ok: false, status: 403, msg: 'Apenas administradores podem excluir cadastros.' };
                         const db = carregarDb();
-                        db.cadastros = db.cadastros.filter(c => String(c.id) !== String(id));
+                        db.cadastros = db.cadastros.filter(c => String(c.id) !== String(id) && String(c.uuid) !== String(id));
                         salvarDb(db);
                         return { ok: true, status: 200 };
                     }
@@ -623,13 +736,13 @@
             }
         },
 
-        async login(login, senha, manterConectado = true) {
+        async login(login, senha, manterConectado = false) {
             return await tryBackendOrLocal(
                 async () => {
                     const body = new URLSearchParams({ login, senha, manter: manterConectado ? 'true' : 'false' });
                     const response = await fetch(apiUrl('/login/entrar'), {
                         method: 'POST',
-                        credentials: 'same-origin',
+                        credentials: 'include',
                         headers: secureHeaders({ 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }),
                         body
                     });
@@ -647,12 +760,10 @@
                     };
                 },
                 async () => {
-                    // 1) Bloqueio contra SQL Injection / XSS
                     const ameaca = detectarAmeaca(login);
                     if (ameaca) {
                         return { ok: false, status: 400, data: { erro: `Entrada recusada pela camada de segurança (${ameaca}).` } };
                     }
-                    // 2) Rate Limit local: máx 5 falhas em 15 minutos
                     const chave = (login || '').trim().toLowerCase();
                     let mapa = {};
                     try { mapa = JSON.parse(localStorage.getItem(LIMIT_KEY) || '{}'); } catch (e) {}
@@ -671,7 +782,7 @@
                     const user = db.cadastros.find(c =>
                         (c.nome || '').toLowerCase() === chave || (c.email || '').toLowerCase() === chave
                     );
-                    if (!user || user.senhaHash !== hashSenhaLocal(senha)) {
+                    if (!user || user.senhaHash === DISABLED_HASH || user.senhaHash !== hashSenhaLocal(senha)) {
                         reg.falhas = (reg.falhas || 0) + 1;
                         if (reg.falhas >= 5) {
                             reg.bloqueadoAte = agora + 15 * 60 * 1000;
@@ -690,6 +801,7 @@
                     const sessao = {
                         mensagem: 'Login realizado com sucesso!',
                         id: String(user.id),
+                        uuid: user.uuid,
                         nome: user.nome,
                         email: user.email,
                         tipo: user.tipo
@@ -700,75 +812,50 @@
             );
         },
 
-        async loginDemo(perfil, manterConectado = true) {
-            const p = String(perfil || 'aluno').toLowerCase();
-            const db = carregarDb();
-            let alvo = null;
-            if (p === 'administrador' || p === 'admin') {
-                alvo = db.cadastros.find(c => isAdminRole(c.tipo)) || { id: 1, nome: 'Administrador CLAEX', email: 'admin@claex.com', tipo: 'administrador' };
-            } else if (p === 'professor') {
-                alvo = db.cadastros.find(c => isProfessorRole(c.tipo)) || { id: 2, nome: 'Prof. Carlos Mendes', email: 'carlos@claex.com', tipo: 'professor' };
-            } else {
-                alvo = db.cadastros.find(c => isAlunoRole(c.tipo));
-                if (!alvo) {
-                    const novoId = db.cadastros.reduce((m, c) => Math.max(m, Number(c.id) || 0), 0) + 1;
-                    alvo = { id: novoId, nome: 'Aluno CLAEX (3º Ano A)', email: 'aluno@claex.com', senhaHash: SEED_HASH, tipo: 'aluno' };
-                    db.cadastros.push(alvo);
-                    salvarDb(db);
-                }
-            }
-            const sessao = {
-                mensagem: 'Sessão de demonstração ativada!',
-                id: String(alvo.id),
-                nome: alvo.nome,
-                email: alvo.email,
-                tipo: alvo.tipo
-            };
-            window.API.setUsuarioAtual(sessao, manterConectado);
-            return { ok: true, status: 200, data: sessao };
-        },
-
         // =====================================================================
-        // Área do Professor
+        // Área do Professor (autenticada via cookie HttpOnly; sem IDOR)
         // =====================================================================
         professorArea: {
             async listarDisponibilidade() {
                 return await tryBackendOrLocal(
                     async () => {
-                        const user = window.API.getUsuarioAtual();
-                        const idProf = user && user.id ? `?idProfessor=${user.id}` : '';
-                        const res = await fetch(apiUrl(`/professor/disponibilidade${idProf}`));
-                        if (!res.ok) throw new Error('STATIC_FALLBACK');
+                        const res = await fetch(apiUrl('/professor/disponibilidade'), {
+                            credentials: 'include',
+                            headers: secureHeaders()
+                        });
+                        if (res.status === 405) throw new Error('STATIC_405');
+                        if (!res.ok) throw httpError(res.status, 'Acesso negado à área do professor.');
                         return await res.json();
                     },
                     async () => {
                         const user = window.API.getUsuarioAtual();
+                        if (!user) throw httpError(401, 'Autenticação obrigatória.');
                         const db = carregarDb();
-                        return db.disponibilidades.filter(d => !user || String(d.idProfessor) === String(user.id) || window.API.isAdmin());
+                        return db.disponibilidades.filter(d => String(d.idProfessor) === String(user.id) || window.API.isAdmin());
                     }
                 );
             },
             async salvarDisponibilidade(payload) {
                 return await tryBackendOrLocal(
                     async () => {
-                        const user = window.API.getUsuarioAtual();
-                        const body = Object.assign({}, payload, { idProfessor: user ? user.id : null });
                         const res = await fetch(apiUrl('/professor/disponibilidade'), {
                             method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify(body)
+                            credentials: 'include',
+                            headers: secureHeaders({ 'Content-Type': 'application/json' }),
+                            body: JSON.stringify(payload)
                         });
                         if (res.status === 405) throw new Error('STATIC_405');
                         const text = await res.text();
                         return { ok: res.ok, msg: text };
                     },
                     async () => {
+                        const user = window.API.getUsuarioAtual();
+                        if (!user) return { ok: false, msg: 'Autenticação obrigatória.' };
                         const ameaca = detectarAmeaca(payload.observacao, payload.diaSemana, payload.modalidade);
                         if (ameaca) return { ok: false, msg: `Bloqueado (${ameaca})` };
-                        const user = window.API.getUsuarioAtual();
                         const db = carregarDb();
                         const id = db.disponibilidades.reduce((m, d) => Math.max(m, Number(d.id) || 0), 0) + 1;
-                        db.disponibilidades.push(Object.assign({ id, idProfessor: user ? user.id : 2 }, payload));
+                        db.disponibilidades.push(Object.assign({ id, idProfessor: user.id }, payload));
                         salvarDb(db);
                         return { ok: true, msg: 'Disponibilidade salva com sucesso!' };
                     }
@@ -777,15 +864,19 @@
             async deletarDisponibilidade(id) {
                 return await tryBackendOrLocal(
                     async () => {
-                        const user = window.API.getUsuarioAtual();
-                        const idProf = user && user.id ? `?idProfessor=${user.id}` : '';
-                        const res = await fetch(apiUrl(`/professor/disponibilidade/${id}${idProf}`), { method: 'DELETE' });
+                        const res = await fetch(apiUrl(`/professor/disponibilidade/${encodeURIComponent(id)}`), {
+                            method: 'DELETE',
+                            credentials: 'include',
+                            headers: secureHeaders()
+                        });
                         if (res.status === 405) throw new Error('STATIC_405');
                         return { ok: res.ok };
                     },
                     async () => {
+                        const user = window.API.getUsuarioAtual();
+                        if (!user) return { ok: false };
                         const db = carregarDb();
-                        db.disponibilidades = db.disponibilidades.filter(d => String(d.id) !== String(id));
+                        db.disponibilidades = db.disponibilidades.filter(d => !(String(d.id) === String(id) && (String(d.idProfessor) === String(user.id) || window.API.isAdmin())));
                         salvarDb(db);
                         return { ok: true };
                     }
@@ -794,28 +885,30 @@
             async listarMaterias() {
                 return await tryBackendOrLocal(
                     async () => {
-                        const user = window.API.getUsuarioAtual();
-                        const idProf = user && user.id ? `?idProfessor=${user.id}` : '';
-                        const res = await fetch(apiUrl(`/professor/materias${idProf}`));
-                        if (!res.ok) throw new Error('STATIC_FALLBACK');
+                        const res = await fetch(apiUrl('/professor/materias'), {
+                            credentials: 'include',
+                            headers: secureHeaders()
+                        });
+                        if (res.status === 405) throw new Error('STATIC_405');
+                        if (!res.ok) throw httpError(res.status, 'Acesso negado.');
                         return await res.json();
                     },
                     async () => {
                         const user = window.API.getUsuarioAtual();
+                        if (!user) throw httpError(401, 'Autenticação obrigatória.');
                         const db = carregarDb();
-                        return db.materiasProfessor.filter(m => !user || String(m.idProfessor) === String(user.id) || window.API.isAdmin());
+                        return db.materiasProfessor.filter(m => String(m.idProfessor) === String(user.id) || window.API.isAdmin());
                     }
                 );
             },
             async vincularMateria(payload) {
                 return await tryBackendOrLocal(
                     async () => {
-                        const user = window.API.getUsuarioAtual();
-                        const body = Object.assign({}, payload, { idProfessor: user ? user.id : null });
                         const res = await fetch(apiUrl('/professor/materias'), {
                             method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify(body)
+                            credentials: 'include',
+                            headers: secureHeaders({ 'Content-Type': 'application/json' }),
+                            body: JSON.stringify(payload)
                         });
                         if (res.status === 405) throw new Error('STATIC_405');
                         const text = await res.text();
@@ -823,12 +916,13 @@
                     },
                     async () => {
                         const user = window.API.getUsuarioAtual();
+                        if (!user) return { ok: false, msg: 'Autenticação obrigatória.' };
                         const db = carregarDb();
                         const mat = db.materias.find(m => String(m.id_materia) === String(payload.idMateria)) || { id_materia: payload.idMateria, nome_materia: payload.nomeMateria || 'Matéria' };
                         const id = db.materiasProfessor.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1;
                         db.materiasProfessor.push({
                             id,
-                            idProfessor: user ? user.id : 2,
+                            idProfessor: user.id,
                             materia: mat,
                             nivelEnsino: payload.nivelEnsino || 'Médio',
                             experiencia: payload.experiencia || 'Docente titular'
@@ -841,15 +935,19 @@
             async desvincularMateria(id) {
                 return await tryBackendOrLocal(
                     async () => {
-                        const user = window.API.getUsuarioAtual();
-                        const idProf = user && user.id ? `?idProfessor=${user.id}` : '';
-                        const res = await fetch(apiUrl(`/professor/materias/${id}${idProf}`), { method: 'DELETE' });
+                        const res = await fetch(apiUrl(`/professor/materias/${encodeURIComponent(id)}`), {
+                            method: 'DELETE',
+                            credentials: 'include',
+                            headers: secureHeaders()
+                        });
                         if (res.status === 405) throw new Error('STATIC_405');
                         return { ok: res.ok };
                     },
                     async () => {
+                        const user = window.API.getUsuarioAtual();
+                        if (!user) return { ok: false };
                         const db = carregarDb();
-                        db.materiasProfessor = db.materiasProfessor.filter(m => String(m.id) !== String(id));
+                        db.materiasProfessor = db.materiasProfessor.filter(m => !(String(m.id) === String(id) && (String(m.idProfessor) === String(user.id) || window.API.isAdmin())));
                         salvarDb(db);
                         return { ok: true };
                     }
@@ -864,8 +962,9 @@
             async listar() {
                 return await tryBackendOrLocal(
                     async () => {
-                        const response = await fetch(apiUrl('/salas/listar'));
-                        if (!response.ok) throw new Error('STATIC_FALLBACK');
+                        const response = await fetch(apiUrl('/salas/listar'), { credentials: 'include' });
+                        if (response.status === 405) throw new Error('STATIC_405');
+                        if (!response.ok) throw httpError(response.status);
                         return await response.json();
                     },
                     async () => carregarDb().salas
@@ -874,8 +973,9 @@
             async buscarPorId(id) {
                 return await tryBackendOrLocal(
                     async () => {
-                        const response = await fetch(apiUrl(`/salas/${id}`));
-                        if (!response.ok) throw new Error('STATIC_FALLBACK');
+                        const response = await fetch(apiUrl(`/salas/${encodeURIComponent(id)}`), { credentials: 'include' });
+                        if (response.status === 405) throw new Error('STATIC_405');
+                        if (!response.ok) throw httpError(response.status);
                         return await response.json();
                     },
                     async () => {
@@ -887,15 +987,25 @@
             async salvar(sala) {
                 return await tryBackendOrLocal(
                     async () => {
+                        const dto = {
+                            nome_sala: sala.nome_sala,
+                            duracao_aula: sala.duracao_aula,
+                            duracao_intervalo: sala.duracao_intervalo,
+                            quant_aula: sala.quant_aula,
+                            inicio_aula: sala.inicio_aula
+                        };
                         const response = await fetch(apiUrl('/salas/salvar'), {
                             method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify(sala)
+                            credentials: 'include',
+                            headers: secureHeaders({ 'Content-Type': 'application/json' }),
+                            body: JSON.stringify(dto)
                         });
-                        if (!response.ok) throw new Error('STATIC_FALLBACK');
+                        if (response.status === 405) throw new Error('STATIC_405');
+                        if (!response.ok) throw httpError(response.status, await response.text());
                         return await response.json();
                     },
                     async () => {
+                        if (!window.API.isAdmin()) throw httpError(403, 'Apenas administradores podem criar salas.');
                         const ameaca = detectarAmeaca(sala.nome_sala);
                         if (ameaca) throw new Error(`Bloqueado (${ameaca})`);
                         const db = carregarDb();
@@ -907,7 +1017,7 @@
                             duracao_aula: Number(sala.duracao_aula) || 50,
                             inicio_aula: sala.inicio_aula || '07:30:00',
                             duracao_intervalo: Number(sala.duracao_intervalo) || 20,
-                            escola: sala.escola || { id: 1, nome: 'Administrador CLAEX' }
+                            escola: { id: 1, nome: 'Administrador CLAEX' }
                         };
                         db.salas.push(nova);
                         salvarDb(db);
@@ -919,19 +1029,35 @@
             async atualizar(id, sala) {
                 return await tryBackendOrLocal(
                     async () => {
-                        const response = await fetch(apiUrl(`/salas/${id}`), {
+                        const dto = {
+                            nome_sala: sala.nome_sala,
+                            duracao_aula: sala.duracao_aula,
+                            duracao_intervalo: sala.duracao_intervalo,
+                            quant_aula: sala.quant_aula,
+                            inicio_aula: sala.inicio_aula
+                        };
+                        const response = await fetch(apiUrl(`/salas/${encodeURIComponent(id)}`), {
                             method: 'PUT',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify(sala)
+                            credentials: 'include',
+                            headers: secureHeaders({ 'Content-Type': 'application/json' }),
+                            body: JSON.stringify(dto)
                         });
-                        if (!response.ok) throw new Error('STATIC_FALLBACK');
+                        if (response.status === 405) throw new Error('STATIC_405');
+                        if (!response.ok) throw httpError(response.status, await response.text());
                         return await response.json();
                     },
                     async () => {
+                        if (!window.API.isAdmin()) throw httpError(403, 'Apenas administradores podem editar salas.');
                         const db = carregarDb();
                         const item = db.salas.find(s => String(s.id_sala) === String(id));
                         if (!item) throw new Error('Sala não encontrada');
-                        Object.assign(item, sala);
+                        Object.assign(item, {
+                            nome_sala: sala.nome_sala,
+                            duracao_aula: sala.duracao_aula,
+                            duracao_intervalo: sala.duracao_intervalo,
+                            quant_aula: sala.quant_aula,
+                            inicio_aula: sala.inicio_aula
+                        });
                         salvarDb(db);
                         return item;
                     }
@@ -940,11 +1066,16 @@
             async deletar(id) {
                 return await tryBackendOrLocal(
                     async () => {
-                        const response = await fetch(apiUrl(`/salas/${id}`), { method: 'DELETE' });
+                        const response = await fetch(apiUrl(`/salas/${encodeURIComponent(id)}?confirmar=true`), {
+                            method: 'DELETE',
+                            credentials: 'include',
+                            headers: secureHeaders({ 'X-Confirm-Delete': 'true' })
+                        });
                         if (response.status === 405) throw new Error('STATIC_405');
                         return { ok: response.ok };
                     },
                     async () => {
+                        if (!window.API.isAdmin()) return { ok: false, status: 403 };
                         const db = carregarDb();
                         db.salas = db.salas.filter(s => String(s.id_sala) !== String(id));
                         delete db.grades[String(id)];
@@ -959,8 +1090,9 @@
             async listar() {
                 return await tryBackendOrLocal(
                     async () => {
-                        const response = await fetch(apiUrl('/materias/listar'));
-                        if (!response.ok) throw new Error('STATIC_FALLBACK');
+                        const response = await fetch(apiUrl('/materias/listar'), { credentials: 'include' });
+                        if (response.status === 405) throw new Error('STATIC_405');
+                        if (!response.ok) throw httpError(response.status);
                         return await response.json();
                     },
                     async () => carregarDb().materias
@@ -972,13 +1104,14 @@
             async listar() {
                 return await tryBackendOrLocal(
                     async () => {
-                        const response = await fetch(apiUrl('/professores/listar'));
-                        if (!response.ok) throw new Error('STATIC_FALLBACK');
+                        const response = await fetch(apiUrl('/professores/listar'), { credentials: 'include' });
+                        if (response.status === 405) throw new Error('STATIC_405');
+                        if (!response.ok) throw httpError(response.status);
                         return await response.json();
                     },
                     async () => carregarDb().cadastros
                         .filter(c => (c.tipo || '').toLowerCase() === 'professor')
-                        .map(c => ({ id_professor: c.id, nome_professor: c.nome, email_professor: c.email }))
+                        .map(c => ({ id_professor: c.id, nome_professor: c.nome }))
                 );
             }
         },
@@ -990,8 +1123,9 @@
             async buscar(idSala) {
                 return await tryBackendOrLocal(
                     async () => {
-                        const response = await fetch(apiUrl(`/grade/buscar/${idSala}`));
-                        if (!response.ok) throw new Error('STATIC_FALLBACK');
+                        const response = await fetch(apiUrl(`/grade/buscar/${encodeURIComponent(idSala)}`), { credentials: 'include' });
+                        if (response.status === 405) throw new Error('STATIC_405');
+                        if (!response.ok) throw httpError(response.status);
                         return await response.json();
                     },
                     async () => {
@@ -1008,15 +1142,17 @@
                 return await tryBackendOrLocal(
                     async () => {
                         const params = new URLSearchParams({ estrategia });
-                        const response = await fetch(apiUrl(`/grade/gerargrade/${idSala}?${params.toString()}`), {
+                        const response = await fetch(apiUrl(`/grade/gerargrade/${encodeURIComponent(idSala)}?${params.toString()}`), {
                             method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
+                            credentials: 'include',
+                            headers: secureHeaders({ 'Content-Type': 'application/json' }),
                             body: JSON.stringify(materiasPayload)
                         });
                         if (response.status === 405) throw new Error('STATIC_405');
-                        return { ok: response.ok };
+                        return { ok: response.ok, status: response.status };
                     },
                     async () => {
+                        if (!window.API.isAdmin()) return { ok: false, status: 403 };
                         const db = carregarDb();
                         construirGradePadrao(db, idSala, materiasPayload, true);
                         return { ok: true };
@@ -1026,8 +1162,9 @@
             async listarModelosIa() {
                 return await tryBackendOrLocal(
                     async () => {
-                        const response = await fetch(apiUrl('/grade/ia/modelos'));
-                        if (!response.ok) throw new Error('STATIC_FALLBACK');
+                        const response = await fetch(apiUrl('/grade/ia/modelos'), { credentials: 'include' });
+                        if (response.status === 405) throw new Error('STATIC_405');
+                        if (!response.ok) throw httpError(response.status);
                         return await response.json();
                     },
                     async () => [
@@ -1042,8 +1179,12 @@
                 return await tryBackendOrLocal(
                     async () => {
                         const params = new URLSearchParams({ modelo });
-                        const response = await fetch(apiUrl(`/grade/ia/analisar/${idSala}?${params.toString()}`));
-                        if (!response.ok) throw new Error('STATIC_FALLBACK');
+                        const response = await fetch(apiUrl(`/grade/ia/analisar/${encodeURIComponent(idSala)}?${params.toString()}`), {
+                            credentials: 'include',
+                            headers: secureHeaders()
+                        });
+                        if (response.status === 405) throw new Error('STATIC_405');
+                        if (!response.ok) throw httpError(response.status);
                         return await response.json();
                     },
                     async () => {
@@ -1068,8 +1209,9 @@
             async listarRegrasIa(idSala) {
                 return await tryBackendOrLocal(
                     async () => {
-                        const response = await fetch(apiUrl(`/grade/ia/regras/${idSala}`));
-                        if (!response.ok) throw new Error('STATIC_FALLBACK');
+                        const response = await fetch(apiUrl(`/grade/ia/regras/${encodeURIComponent(idSala)}`), { credentials: 'include' });
+                        if (response.status === 405) throw new Error('STATIC_405');
+                        if (!response.ok) throw httpError(response.status);
                         return await response.json();
                     },
                     async () => {
@@ -1081,15 +1223,18 @@
             async ensinarRegraIa(idSala, payload) {
                 return await tryBackendOrLocal(
                     async () => {
-                        const response = await fetch(apiUrl(`/grade/ia/aprender/${idSala}`), {
+                        const response = await fetch(apiUrl(`/grade/ia/aprender/${encodeURIComponent(idSala)}`), {
                             method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
+                            credentials: 'include',
+                            headers: secureHeaders({ 'Content-Type': 'application/json' }),
                             body: JSON.stringify(payload)
                         });
-                        if (!response.ok) throw new Error('STATIC_FALLBACK');
+                        if (response.status === 405) throw new Error('STATIC_405');
+                        if (!response.ok) throw httpError(response.status);
                         return await response.json();
                     },
                     async () => {
+                        if (!window.API.isAdmin()) throw httpError(403, 'Apenas administradores.');
                         const ameaca = detectarAmeaca(payload.descricao, payload.alvo);
                         if (ameaca) throw new Error(`Bloqueado (${ameaca})`);
                         const db = carregarDb();
@@ -1113,11 +1258,16 @@
             async removerRegraIa(idRegra) {
                 return await tryBackendOrLocal(
                     async () => {
-                        const response = await fetch(apiUrl(`/grade/ia/regras/${idRegra}`), { method: 'DELETE' });
+                        const response = await fetch(apiUrl(`/grade/ia/regras/${encodeURIComponent(idRegra)}`), {
+                            method: 'DELETE',
+                            credentials: 'include',
+                            headers: secureHeaders()
+                        });
                         if (response.status === 405) throw new Error('STATIC_405');
                         return { ok: response.ok };
                     },
                     async () => {
+                        if (!window.API.isAdmin()) return { ok: false, status: 403 };
                         const db = carregarDb();
                         Object.keys(db.regrasIa).forEach(k => {
                             db.regrasIa[k] = (db.regrasIa[k] || []).filter(r => String(r.id) !== String(idRegra));
@@ -1135,6 +1285,12 @@
         if (btnSair) {
             e.preventDefault();
             window.API.logout();
+            return;
+        }
+        const btnDelLgpd = e.target.closest('#btn-excluir-conta-lgpd');
+        if (btnDelLgpd) {
+            e.preventDefault();
+            window.API.excluirMinhaConta();
         }
     });
 

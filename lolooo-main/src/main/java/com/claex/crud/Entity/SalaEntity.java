@@ -2,6 +2,8 @@ package com.claex.crud.Entity;
 
 import java.time.LocalTime;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -37,6 +39,7 @@ public class SalaEntity {
 
     @ManyToOne
     @JoinColumn(name = "id_escola")
+    @JsonIgnoreProperties({"email", "senha", "tipo", "uuid"})
     private CadastroEntity escola;
 
     public SalaEntity() {

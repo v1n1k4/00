@@ -38,7 +38,7 @@ services:
       - PORT=8081
       - DATABASE_URL=${DATABASE_URL:-sqlite:///./data/claex_db.sqlite}
       - SECRET_KEY=${SECRET_KEY:-}
-      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:8081,https://localhost,capacitor://localhost}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-https://v1n1k4.github.io,http://localhost:8081,https://localhost,capacitor://localhost}
       - LOGIN_MAX_ATTEMPTS=${LOGIN_MAX_ATTEMPTS:-5}
       - LOGIN_MAX_ATTEMPTS_IP=${LOGIN_MAX_ATTEMPTS_IP:-20}
       - LOGIN_WINDOW_MINUTES=${LOGIN_WINDOW_MINUTES:-15}
@@ -101,7 +101,7 @@ services:
       - DB_URL=jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-crud_clientes}?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
       - DB_USERNAME=${DB_USERNAME:-claex_user}
       - DB_PASSWORD=${DB_PASSWORD:-claex_local_pass}
-      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:8081,http://localhost:8082,https://localhost,capacitor://localhost}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-https://v1n1k4.github.io,http://localhost:8081,http://localhost:8082,https://localhost,capacitor://localhost}
       - LOGIN_MAX_ATTEMPTS=${LOGIN_MAX_ATTEMPTS:-5}
       - LOGIN_LOCK_MINUTES=${LOGIN_LOCK_MINUTES:-15}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}

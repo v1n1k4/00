@@ -2,14 +2,14 @@
 <html lang="pt-br" data-surface="editorial" data-accent="lime">
 <head>
     <meta charset="UTF-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self';">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' https://v1n1k4.github.io http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self';">
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CLAEX // Acesso &amp; Cadastro</title>
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/minimal.css">
     <link rel="stylesheet" href="css/brutalist.css?v=17">
-    <script src="https://cdn.jsdelivr.net/npm/motion@11.15.0/dist/motion.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/motion@11.15.0/dist/motion.js" integrity="sha384-p/FBA0dze7cQ6Euas9kaDCGLdQw41rL6ZncVpZ4QzbUQlkTUet1/K3bB6MVePXfe" crossorigin="anonymous"></script>
     <style>
         /* =====================================================================
            1. TELA DE ABERTURA COM A LOGO CLAEX (SPLASH SCREEN DO APP)
@@ -455,7 +455,6 @@
             </nav>
 
             <div class="header-actions">
-                <a href="CLAEX-android.apk" download="CLAEX-android.apk" class="btn-neon" style="padding: 8px 12px; font-size: 0.75rem;">⬇ Baixar APK</a>
                 <button type="button" class="btn-ghost" onclick="replaySplashLogo()" style="padding: 8px 12px; font-size: 0.75rem;">↻ Ver Abertura</button>
             </div>
         </div>
@@ -483,42 +482,22 @@
                 </div>
 
                 <p>
-                    Após entrar, sua sessão permanece salva automaticamente mesmo se você fechar o aplicativo, abrindo apenas as abas do seu perfil:
+                    Autenticação protegida por cookie assinado <code>HttpOnly</code> e controle de acesso por perfil (RBAC) validado no servidor:
                 </p>
 
                 <div class="auth-role-matrix">
                     <div class="auth-role-item">
-                        <strong>01 · Administrador / Escola (Vê Tudo)</strong>
-                        <span>Salas &amp; Turmas, Grade &amp; IA, + Nova Sala, Config. Sala, Área Docente e Gestão de Cadastros.</span>
+                        <strong>01 · Administrador / Escola (Atribuído Internamente)</strong>
+                        <span>Gestão institucional completa validada por endpoint no back-end.</span>
                     </div>
                     <div class="auth-role-item">
-                        <strong>02 · Professor / Docente</strong>
+                        <strong>02 · Professor / Docente (Por Convite / Admin)</strong>
                         <span>Área do Professor (Disponibilidade e Matérias), Salas &amp; Turmas e Consulta de Grades.</span>
                     </div>
                     <div class="auth-role-item">
-                        <strong>03 · Aluno / Estudante</strong>
+                        <strong>03 · Aluno / Estudante (Cadastro Público)</strong>
                         <span>Minhas Salas e Grade Horária da Turma (visualização limpa e rápida).</span>
                     </div>
-                </div>
-
-                <div class="quick-demo-box">
-                    <span style="font-family: var(--font-mono); font-size: 0.7rem; color: #93C5FD; font-weight: 700; text-transform: uppercase;">
-                        Acesso Rápido de Demonstração (1 Toque):
-                    </span>
-                    <div class="quick-demo-grid">
-                        <button type="button" class="quick-demo-btn" onclick="acessoRapidoPerfil('administrador')">
-                            ⚡ Entrar ADM
-                        </button>
-                        <button type="button" class="quick-demo-btn" onclick="acessoRapidoPerfil('professor')">
-                            ⚡ Entrar Prof.
-                        </button>
-                        <button type="button" class="quick-demo-btn" onclick="acessoRapidoPerfil('aluno')">
-                            ⚡ Entrar Aluno
-                        </button>
-                    </div>
-                    <a href="CLAEX-android.apk" download="CLAEX-android.apk" class="quick-demo-btn" style="display: block; margin-top: 10px; background: #DBEAFE; color: #0F172A; border-color: #FFFFFF; text-decoration: none; padding: 10px;">
-                        ⬇ BAIXAR APLICATIVO ANDROID (.APK)
-                    </a>
                 </div>
             </article>
 
@@ -551,10 +530,12 @@
 
                         <div class="remember-row">
                             <label class="remember-label" for="manter_conectado">
-                                <input type="checkbox" id="manter_conectado" checked>
-                                <span>Manter conectado automaticamente</span>
+                                <input type="checkbox" id="manter_conectado">
+                                <span>Manter sessão por até 24h (cookie HttpOnly)</span>
                             </label>
-                            <span class="remember-tag">AUTO-LOGIN</span>
+                            <a href="#recuperar" onclick="solicitarRecuperacaoSenha(); return false;" style="font-size: 0.76rem; font-weight: 700; color: var(--accent-ink);">
+                                Esqueci a senha
+                            </a>
                         </div>
 
                         <div id="msg-erro" class="auth-alert"></div>
@@ -572,58 +553,50 @@
                     </p>
                 </div>
 
-                <!-- PAINEL 02: CADASTRO -->
+                <!-- PAINEL 02: CADASTRO (SEMPRE ALUNO NO REGISTRO PÚBLICO) -->
                 <div id="pane-cadastro" class="auth-pane" role="tabpanel">
-                    <div class="telemetry-tag" style="margin-bottom: 8px;">NOVO REGISTRO // MULTIPERFIL</div>
+                    <div class="telemetry-tag" style="margin-bottom: 8px;">NOVO REGISTRO // PERFIL ALUNO</div>
                     <h2 style="font-size: 1.65rem; margin-bottom: 14px;">Criar Nova Conta</h2>
 
                     <div id="formulario_cadastro">
                         <div class="field-group">
-                            <label for="cad_nome">Nome Completo / Instituição</label>
-                            <input type="text" id="cad_nome" placeholder="Ex: Prof. Carlos ou Escola Estadual">
+                            <label for="cad_nome">Nome Completo</label>
+                            <input type="text" id="cad_nome" placeholder="Ex: Maria Souza" maxlength="120" autocomplete="name">
                         </div>
 
                         <div class="field-group">
                             <label for="cad_email">E-mail Institucional</label>
-                            <input type="email" id="cad_email" placeholder="seuemail@escola.com">
+                            <input type="email" id="cad_email" placeholder="seuemail@escola.com" maxlength="180" autocomplete="email">
                         </div>
 
                         <div class="field-group">
                             <label for="cad_senha">Senha de Acesso</label>
-                            <input type="password" id="cad_senha" placeholder="Mínimo de 4 caracteres" minlength="4" maxlength="72" autocomplete="new-password">
+                            <input type="password" id="cad_senha" placeholder="Mínimo de 8 caracteres (letras e números)" minlength="8" maxlength="72" autocomplete="new-password">
                         </div>
 
-                        <div class="field-group">
-                            <label>Escolha o Perfil (define as abas liberadas)</label>
-                            <input type="hidden" id="cad_tipo" value="aluno">
-                            <div class="role-selector-cards" id="role-cards">
-                                <button type="button" class="role-card-btn is-active" data-role="aluno" onclick="selecionarPerfilCadastro('aluno')">
-                                    <strong>ALUNO</strong>
-                                    <small>Salas &amp; Grades</small>
-                                </button>
-                                <button type="button" class="role-card-btn" data-role="professor" onclick="selecionarPerfilCadastro('professor')">
-                                    <strong>PROFESSOR</strong>
-                                    <small>Docente &amp; Grades</small>
-                                </button>
-                                <button type="button" class="role-card-btn" data-role="administrador" onclick="selecionarPerfilCadastro('administrador')">
-                                    <strong>ADMIN</strong>
-                                    <small>Acesso Total</small>
-                                </button>
-                            </div>
+                        <input type="hidden" id="cad_tipo" value="aluno">
+                        <div style="font-size: 0.78rem; padding: 10px 12px; border: 1.5px solid var(--border-card); background: rgba(47, 91, 234, 0.06); margin-bottom: 10px;">
+                            <strong>Perfil inicial: ALUNO.</strong> Perfis de Professor e Administração são concedidos exclusivamente por um administrador autenticado.
+                        </div>
+
+                        <div class="remember-row" style="align-items: flex-start;">
+                            <label class="remember-label" for="cad_lgpd_consent" style="align-items: flex-start;">
+                                <input type="checkbox" id="cad_lgpd_consent" required style="margin-top: 3px;">
+                                <span style="font-size: 0.76rem; line-height: 1.35;">Concordo com o uso de nome e e-mail apenas para acesso escolar (LGPD). Posso excluir minha conta a qualquer momento.</span>
+                            </label>
                         </div>
 
                         <div class="remember-row">
                             <label class="remember-label" for="cad_auto_entrar">
                                 <input type="checkbox" id="cad_auto_entrar" checked>
-                                <span>Entrar automaticamente após cadastrar</span>
+                                <span>Entrar após concluir cadastro</span>
                             </label>
-                            <span class="remember-tag">DIRETO PRO APP</span>
                         </div>
 
                         <div id="msg-cadastro" class="auth-alert"></div>
 
                         <button type="button" class="submit" id="btnCadastrar" style="width: 100%;">
-                            Concluir Cadastro &amp; Entrar →
+                            Concluir Cadastro →
                         </button>
                     </div>
 
@@ -640,7 +613,7 @@
     </main>
 
     <script src="js/claex-notify.js"></script>
-    <script src="js/api.js"></script>
+    <script src="js/api.js?v=3"></script>
     <script>
         const splashEl    = document.getElementById("claex-splash");
         const splashTxt   = document.getElementById("splash-status-txt");
@@ -794,22 +767,27 @@
             executarLogin(loginDigitado, senhaDigitada);
         });
 
-        async function acessoRapidoPerfil(perfil) {
-            alternarModoAuth('login');
-            const manter = chkManter ? chkManter.checked : true;
-            const res = await window.API.loginDemo(perfil, manter);
-            if (res && res.ok && res.data) {
-                window.location.href = window.API.rotaInicialPorPerfil(res.data);
+        async function solicitarRecuperacaoSenha() {
+            const prefill = (inputLogin.value || '').includes('@') ? inputLogin.value.trim() : '';
+            const email = window.prompt("Informe seu e-mail institucional para receber instruções de redefinição de senha (token válido por 15 minutos):", prefill);
+            if (!email || !email.trim()) return;
+            try {
+                const res = await window.API.recuperarSenha(email.trim());
+                msgErro.textContent = (res && res.mensagem) || "Se o e-mail estiver cadastrado, as instruções de redefinição foram enviadas.";
+                msgErro.className = "auth-alert is-ok";
+                msgErro.style.display = "block";
+            } catch (e) {
+                mostrarErro("Não foi possível processar a solicitação agora.");
             }
         }
 
-        // Cadastro integrado na mesma página
+        // Cadastro integrado na mesma página (registro público sempre ALUNO)
         document.getElementById("btnCadastrar").addEventListener("click", async function () {
             const btn = document.getElementById("btnCadastrar");
             const nome = document.getElementById("cad_nome").value.trim();
             const email = document.getElementById("cad_email").value.trim();
             const senha = document.getElementById("cad_senha").value.trim();
-            const tipo = document.getElementById("cad_tipo").value;
+            const lgpdOk = document.getElementById("cad_lgpd_consent").checked;
             const autoEntrar = document.getElementById("cad_auto_entrar").checked;
             const msgCad = document.getElementById("msg-cadastro");
 
@@ -819,16 +797,28 @@
                 msgCad.style.display = "block";
                 return;
             }
+            if (senha.length < 8 || !/[A-Za-z]/.test(senha) || !/\d/.test(senha)) {
+                msgCad.textContent = "A senha deve ter pelo menos 8 caracteres, contendo letras e números.";
+                msgCad.className = "auth-alert";
+                msgCad.style.display = "block";
+                return;
+            }
+            if (!lgpdOk) {
+                msgCad.textContent = "Confirme o consentimento LGPD para prosseguir com o cadastro.";
+                msgCad.className = "auth-alert";
+                msgCad.style.display = "block";
+                return;
+            }
 
             msgCad.style.display = "none";
             btn.disabled = true;
-            btn.textContent = "Criando conta no banco...";
+            btn.textContent = "Criando conta...";
 
             try {
-                const result = await window.API.cadastros.salvar(nome, email, senha, tipo);
+                const result = await window.API.cadastros.salvar(nome, email, senha, "aluno");
                 if (result.ok) {
                     if (autoEntrar) {
-                        const loginRes = await window.API.login(email, senha, true);
+                        const loginRes = await window.API.login(email, senha, false);
                         if (loginRes.ok) {
                             window.location.href = window.API.rotaInicialPorPerfil(loginRes.data);
                             return;
@@ -840,7 +830,7 @@
                     setTimeout(() => {
                         alternarModoAuth('login');
                         inputLogin.value = email;
-                        inputSenha.value = senha;
+                        inputSenha.value = "";
                     }, 900);
                 } else {
                     msgCad.textContent = "Erro ao cadastrar: " + (result.msg || "Verifique os dados informados.");
@@ -853,7 +843,7 @@
                 msgCad.style.display = "block";
             } finally {
                 btn.disabled = false;
-                btn.textContent = "Concluir Cadastro & Entrar →";
+                btn.textContent = "Concluir Cadastro →";
             }
         });
     </script>

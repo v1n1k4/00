@@ -414,7 +414,9 @@ public class GeminiScheduleAdvisorService {
             for (int p = 0; p < aulas.size(); p++) {
                 AulaEntity a = aulas.get(p);
                 String mat = (a != null && a.getId_materia() != null) ? a.getId_materia().getNome_materia() : "Livre";
-                String prof = (a != null && a.getId_professor() != null) ? a.getId_professor().getNome_professor() : "S/Prof";
+                // LGPD / Segurança IA: nunca envia nome pessoal de docente para provedores externos de IA
+                String prof = (a != null && a.getId_professor() != null)
+                        ? ("Docente#" + a.getId_professor().getId_professor()) : "S/Docente";
                 sb.append("[").append(p + 1).append("º: ").append(mat).append(" - ").append(prof).append("] ");
             }
             sb.append("\n");
@@ -426,8 +428,12 @@ public class GeminiScheduleAdvisorService {
         return consultarModeloTexto(DEFAULT_MODEL, prompt);
     }
 
-    public String consultarModeloTexto(String modelo, String prompt) {
+    public String consultarModeloTexto(String modelo, String promptRaw) {
         String modelId = (modelo != null && !modelo.isBlank()) ? modelo.trim() : DEFAULT_MODEL;
+        // Remove eventuais e-mails/CPFs do prompt antes de enviar para APIs externas
+        String prompt = promptRaw == null ? "" : promptRaw
+                .replaceAll("[\\w.+\\-]+@[\\w\\-]+(\\.[\\w\\-]+)+", "[EMAIL_ANONIMIZADO]")
+                .replaceAll("\\b\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2}\\b", "[CPF_ANONIMIZADO]");
 
         // 1. Se for Claude (Anthropic) e tiver chave configurada
         if (modelId.startsWith("claude") && !resolveAnthropicKey().isEmpty()) {

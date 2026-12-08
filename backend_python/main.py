@@ -13,6 +13,7 @@ Rodar:  uvicorn main:app --reload --port 8081
 import math
 import os
 import random
+import uuid as uuid_lib
 from datetime import datetime, time
 from pathlib import Path
 from typing import Any, Optional
@@ -21,7 +22,7 @@ from fastapi import Body, Depends, FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Time, create_engine, func
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Time, create_engine, func, inspect, text
 from sqlalchemy.orm import Session, declarative_base, relationship, sessionmaker
 from starlette.middleware.sessions import SessionMiddleware
 from urllib.parse import parse_qsl
@@ -86,6 +87,7 @@ def get_db():
 class Cadastro(Base):
     __tablename__ = "tbl_cadastro"
     id = Column(Integer, primary_key=True, autoincrement=True)
+    uuid = Column(String(36), unique=True, nullable=True, default=lambda: str(uuid_lib.uuid4()))
     nome = Column(String(180), nullable=False)
     email = Column(String(255), unique=True, nullable=False)
     senha = Column(String(255), nullable=False)
@@ -198,7 +200,7 @@ def s_cadastro(c: Optional[Cadastro]):
     if not c:
         return None
     # a senha (hash) NUNCA é devolvida pela API
-    return {"id": c.id, "nome": c.nome, "email": c.email, "tipo": c.tipo}
+    return {"id": c.id, "uuid": c.uuid, "nome": c.nome, "email": c.email, "tipo": c.tipo}
 
 
 def s_professor(p: Optional[Professor]):
@@ -207,7 +209,6 @@ def s_professor(p: Optional[Professor]):
     return {
         "id_professor": p.id_professor,
         "nome_professor": p.nome_professor,
-        "email_professor": p.email_professor,
     }
 
 
@@ -227,7 +228,7 @@ def s_sala(s: Optional[Sala]):
         "duracao_intervalo": s.duracao_intervalo,
         "quant_aula": s.quant_aula,
         "inicio_aula": t(s.inicio_aula),
-        "escola": s_cadastro(s.escola),
+        "escola": {"id": s.escola.id, "nome": s.escola.nome} if s.escola else None,
     }
 
 
@@ -340,12 +341,16 @@ def seed():
                 db.add(Materia(nome_materia=nome))
         db.commit()
 
+        seed_pwd = (os.getenv("CLAEX_SEED_PASSWORD") or "").strip() or sec.secrets.token_urlsafe(16)
+        seed_hash = sec.hash_senha(seed_pwd)
+
         if not db.query(Cadastro).filter_by(email="admin@claex.com").first():
             db.add(
                 Cadastro(
+                    uuid=str(uuid_lib.uuid4()),
                     nome="Administrador CLAEX",
                     email="admin@claex.com",
-                    senha=sec.hash_senha(os.getenv("CLAEX_SEED_PASSWORD", "1234")),
+                    senha=seed_hash,
                     tipo="administrador",
                 )
             )
@@ -360,10 +365,13 @@ def seed():
         ]
         for nome_p, email_p in profs_padrao:
             if not db.query(Cadastro).filter_by(email=email_p).first():
-                db.add(Cadastro(nome=nome_p, email=email_p, senha=sec.hash_senha(os.getenv("CLAEX_SEED_PASSWORD", "1234")), tipo="professor"))
+                db.add(Cadastro(uuid=str(uuid_lib.uuid4()), nome=nome_p, email=email_p, senha=seed_hash, tipo="professor"))
         db.commit()
 
         for c in db.query(Cadastro).all():
+            if not c.uuid:
+                c.uuid = str(uuid_lib.uuid4())
+                db.commit()
             sincronizar_professor(db, c)
 
         # Garante salas de demonstração se o banco estiver vazio
@@ -854,35 +862,58 @@ app.add_middleware(
 )
 ALLOWED_ORIGINS = [
     o.strip()
-    for o in os.getenv("ALLOWED_ORIGINS", "http://localhost:8081,https://localhost,capacitor://localhost").split(",")
-    if o.strip()
+    for o in os.getenv(
+        "ALLOWED_ORIGINS",
+        "https://v1n1k4.github.io,http://localhost:8081,https://localhost,capacitor://localhost",
+    ).split(",")
+    if o.strip() and o.strip() != "*"
 ]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "X-Requested-With", "X-CSRF-Token"],
+    allow_headers=["Content-Type", "X-Requested-With", "X-CSRF-Token", "X-Confirm-Delete", "Authorization"],
     expose_headers=["Retry-After"],
 )
 # Último adicionado = primeiro a executar: inspeção SQLi/XSS + headers de segurança + ocultação de Server
 app.add_middleware(sec.SecurityMiddleware)
 limiter = sec.LoginAttemptLimiter()
+solver_limiter = sec.EndpointRateLimiter(max_reqs=15, janela_segundos=60)
+reset_store = sec.PasswordResetStore(ttl_segundos=900)
 
 
 async def ler_parametros(request: Request) -> dict:
-    """Aceita parâmetros tanto na query string (legado) quanto no corpo
-    application/x-www-form-urlencoded (novo — senhas não vão mais na URL)."""
+    """Aceita parâmetros na query string, x-www-form-urlencoded ou JSON."""
     dados = dict(request.query_params)
-    if "application/x-www-form-urlencoded" in request.headers.get("content-type", ""):
+    ct = (request.headers.get("content-type") or "").lower()
+    if "application/x-www-form-urlencoded" in ct:
         corpo = (await request.body()).decode("utf-8", errors="ignore")
         dados.update(dict(parse_qsl(corpo, keep_blank_values=True)))
+    elif "application/json" in ct:
+        try:
+            j = await request.json()
+            if isinstance(j, dict):
+                dados.update({k: str(v) for k, v in j.items() if v is not None})
+        except Exception:
+            pass
     return dados
+
+
+def _garantir_coluna_uuid():
+    try:
+        cols = {c["name"] for c in inspect(engine).get_columns("tbl_cadastro")}
+        if "uuid" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE tbl_cadastro ADD COLUMN uuid VARCHAR(36)"))
+    except Exception:
+        pass
 
 
 @app.on_event("startup")
 def startup():
     Base.metadata.create_all(engine)
+    _garantir_coluna_uuid()
     seed()
 
 
@@ -890,17 +921,117 @@ def erro(status: int, msg: str):
     return PlainTextResponse(msg, status_code=status)
 
 
+# ----------------------------------------------------------------- RBAC & Autenticação Server-Side
+def _extrair_token_req(request: Request) -> Optional[str]:
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        return auth_hdr[7:].strip()
+    return request.cookies.get(cookie_service.AUTH_COOKIE)
+
+
+def obter_usuario_atual(request: Request, db: Session) -> Optional[Cadastro]:
+    tok = _extrair_token_req(request)
+    if tok:
+        payload = cookie_service.verificar(tok)
+        if payload and payload.get("uid"):
+            u = db.get(Cadastro, int(payload["uid"]))
+            if u:
+                return u
+        # Se enviou token explícito porém inválido/revogado/expirado, não aceita sessão residual
+        return None
+    uid_sess = request.session.get("usuarioLogado")
+    if uid_sess:
+        return db.get(Cadastro, int(uid_sess))
+    return None
+
+
+def is_admin(u: Optional[Cadastro]) -> bool:
+    return bool(u) and (u.tipo or "").lower() in ("administrador", "admin", "escola")
+
+
+def is_professor(u: Optional[Cadastro]) -> bool:
+    return bool(u) and (u.tipo or "").lower() == "professor"
+
+
+def buscar_cadastro_ref(db: Session, ref: str) -> Optional[Cadastro]:
+    ref_s = (ref or "").strip()
+    if not ref_s:
+        return None
+    if ref_s.isdigit():
+        return db.get(Cadastro, int(ref_s))
+    return db.query(Cadastro).filter_by(uuid=ref_s).first()
+
+
+def tem_confirmacao_exclusao(request: Request, params: Optional[dict] = None) -> bool:
+    if request.headers.get("x-confirm-delete", "").lower() == "true":
+        return True
+    if request.query_params.get("confirmar", "").lower() == "true":
+        return True
+    if params and str(params.get("confirmar", "")).lower() == "true":
+        return True
+    return False
+
+
+def limpar_dependencias_usuario(db: Session, uid: int, email: str) -> None:
+    db.query(Disponibilidade).filter_by(id_professor=uid).delete()
+    db.query(MateriaProfessor).filter_by(id_professor=uid).delete()
+    for s in db.query(Sala).filter_by(id_escola=uid).all():
+        s.id_escola = None
+    prof = db.query(Professor).filter(func.lower(Professor.email_professor) == (email or "").lower()).first()
+    if prof:
+        for a in db.query(Aula).filter_by(id_professor_fk=prof.id_professor).all():
+            a.id_professor_fk = None
+        db.delete(prof)
+
+
+@app.get("/health")
+def health_endpoint():
+    return {"status": "ok"}
+
+
+@app.get("/auditoria/listar")
+def auditoria_listar(request: Request, db: Session = Depends(get_db)):
+    caller = obter_usuario_atual(request, db)
+    if not caller:
+        return JSONResponse({"erro": "Autenticação obrigatória."}, status_code=401)
+    if not is_admin(caller):
+        auditar(db, caller.email, "ACESSO_NEGADO_RBAC", "Tentativa de listar auditoria sem perfil admin")
+        return JSONResponse({"erro": "Acesso restrito a administradores."}, status_code=403)
+    itens = db.query(Auditoria).order_by(Auditoria.id.desc()).limit(200).all()
+    return [
+        {
+            "id": a.id,
+            "usuario": a.usuario,
+            "acao": a.acao,
+            "detalhe": a.detalhe,
+            "dataHora": a.dataHora.isoformat() if a.dataHora else None,
+        }
+        for a in itens
+    ]
+
+
 # ---- cadastro
 @app.post("/form_cadastro-html/salvar")
 async def cad_salvar(request: Request, db: Session = Depends(get_db)):
     p = await ler_parametros(request)
     nome, email, senha = p.get("nome", "").strip(), p.get("email", "").strip().lower(), p.get("senha", "")
-    tipo = (p.get("tipo") or "aluno").lower()
+    tipo_solicitado = (p.get("tipo") or "aluno").strip().lower()
     ip = sec.client_ip(request)
     espera = limiter.segundos_bloqueado(ip, "__cadastro__")
     if espera:
         return PlainTextResponse("Muitas tentativas de cadastro. Aguarde alguns minutos.",
                                  status_code=429, headers={"Retry-After": str(espera)})
+
+    # REGRA CRÍTICA #1: Registro público SEMPRE cria conta ALUNO (ignora tipo=ADMIN/professor).
+    # Somente um administrador já autenticado pode criar perfis professor ou administrador.
+    caller = obter_usuario_atual(request, db)
+    if is_admin(caller):
+        if tipo_solicitado == "admin":
+            tipo_solicitado = "administrador"
+        tipo = tipo_solicitado
+    else:
+        tipo = "aluno"
+
     problema = None
     if not sec.NOME_VALIDO.match(nome):
         problema = "Nome inválido (use apenas letras, números e espaços, 2 a 120 caracteres)."
@@ -913,14 +1044,20 @@ async def cad_salvar(request: Request, db: Session = Depends(get_db)):
     if problema:
         limiter.registrar_falha(ip, "__cadastro__")
         return erro(400, f"Erro: {problema}")
-    # ORM -> SQL parametrizado (filter_by gera "WHERE email = ?")
     if db.query(Cadastro).filter_by(email=email).first():
-        return erro(400, "Erro: O e-mail informado já está cadastrado!")
+        return erro(400, "Erro: Não foi possível concluir o cadastro com os dados informados.")
     try:
-        c = Cadastro(nome=nome, email=email, senha=sec.hash_senha(senha), tipo=tipo)
+        c = Cadastro(
+            uuid=str(uuid_lib.uuid4()),
+            nome=nome,
+            email=email,
+            senha=sec.hash_senha(senha),
+            tipo=tipo,
+        )
         db.add(c)
         db.commit()
         sincronizar_professor(db, c)
+        auditar(db, sec.mascarar_email(email), "CADASTRO_CRIADO", f"Perfil atribuído: {tipo}")
         return PlainTextResponse("Cadastro realizado com sucesso!")
     except Exception:
         db.rollback()
@@ -928,96 +1065,159 @@ async def cad_salvar(request: Request, db: Session = Depends(get_db)):
 
 
 @app.get("/form_cadastro-html/listar")
-def cad_listar(db: Session = Depends(get_db)):
+def cad_listar(request: Request, db: Session = Depends(get_db)):
+    caller = obter_usuario_atual(request, db)
+    if not caller:
+        return JSONResponse({"erro": "Autenticação obrigatória."}, status_code=401)
+    if not is_admin(caller):
+        auditar(db, sec.mascarar_email(caller.email), "ACESSO_NEGADO_RBAC", "GET /form_cadastro-html/listar")
+        return JSONResponse({"erro": "Acesso permitido apenas para administradores."}, status_code=403)
     return [s_cadastro(c) for c in db.query(Cadastro).all()]
 
 
-@app.put("/form_cadastro-html/atualizar/{id}")
-async def cad_atualizar(id: int, request: Request, db: Session = Depends(get_db)):
-    p = await ler_parametros(request)
-    nome, senha, tipo = p.get("nome"), p.get("senha"), (p.get("tipo") or "aluno").lower()
-    c = db.get(Cadastro, id)
+@app.put("/form_cadastro-html/atualizar/{id_ref}")
+async def cad_atualizar(id_ref: str, request: Request, db: Session = Depends(get_db)):
+    caller = obter_usuario_atual(request, db)
+    if not caller:
+        return erro(401, "Autenticação obrigatória.")
+
+    c = buscar_cadastro_ref(db, id_ref)
     if not c:
-        return erro(400, "Erro ao atualizar cadastro: Cadastro não encontrado")
+        if not is_admin(caller):
+            return erro(403, "Operação não autorizada para este perfil.")
+        return erro(404, "Cadastro não encontrado.")
+
+    # Proteção contra IDOR: usuário comum só pode editar o próprio perfil (e nunca o próprio 'tipo')
+    caller_admin = is_admin(caller)
+    if not caller_admin and c.id != caller.id:
+        auditar(db, sec.mascarar_email(caller.email), "IDOR_BLOQUEADO", f"PUT cadastro #{c.id}")
+        return erro(403, "Operação não autorizada: você não pode alterar outro usuário.")
+
+    p = await ler_parametros(request)
+    nome = p.get("nome")
+    senha = p.get("senha")
+    tipo_novo = c.tipo
+    if caller_admin and p.get("tipo"):
+        t_cand = p.get("tipo", "").strip().lower()
+        if t_cand == "admin":
+            t_cand = "administrador"
+        if t_cand not in sec.TIPOS_VALIDOS:
+            return erro(400, "Erro: Tipo de perfil inválido.")
+        tipo_novo = t_cand
+
     if nome is not None and not sec.NOME_VALIDO.match(nome.strip()):
         return erro(400, "Erro: Nome inválido.")
-    if tipo not in sec.TIPOS_VALIDOS:
-        return erro(400, "Erro: Tipo de perfil inválido.")
-    if senha:
+    mudou_credencial = False
+    if senha and senha.strip():
         problema = sec.validar_forca(senha)
         if problema:
             return erro(400, f"Erro: {problema}")
         c.senha = sec.hash_senha(senha)
-    if nome is not None:
+        mudou_credencial = True
+    if nome is not None and nome.strip():
         c.nome = nome.strip()
-    c.tipo = tipo
+    if tipo_novo != c.tipo:
+        auditar(db, sec.mascarar_email(caller.email), "PERFIL_ALTERADO", f"Usuário #{c.id}: {c.tipo} -> {tipo_novo}")
+        c.tipo = tipo_novo
+        mudou_credencial = True
     db.commit()
     sincronizar_professor(db, c)
+    if mudou_credencial:
+        cookie_service.revogar_usuario(c.id)
     return PlainTextResponse("Atualizado com sucesso!")
 
 
-@app.delete("/form_cadastro-html/deletar/{id}")
-def cad_deletar(id: int, db: Session = Depends(get_db)):
-    c = db.get(Cadastro, id)
+@app.delete("/form_cadastro-html/deletar/{id_ref}")
+async def cad_deletar(id_ref: str, request: Request, db: Session = Depends(get_db)):
+    caller = obter_usuario_atual(request, db)
+    if not caller:
+        return erro(401, "Autenticação obrigatória.")
+    if not is_admin(caller):
+        auditar(db, sec.mascarar_email(caller.email), "IDOR_BLOQUEADO", f"DELETE cadastro ref={id_ref}")
+        return erro(403, "Apenas administradores podem remover cadastros.")
+
+    p = await ler_parametros(request)
+    if not tem_confirmacao_exclusao(request, p):
+        return erro(400, "Confirmação explícita obrigatória para exclusão em cascata (?confirmar=true).")
+
+    c = buscar_cadastro_ref(db, id_ref)
     if not c:
         return erro(404, "Registro não encontrado para deleção.")
+    if is_admin(c) and db.query(Cadastro).filter(func.lower(Cadastro.tipo) == "administrador").count() <= 1:
+        return erro(400, "Não é permitido excluir o único administrador do sistema.")
     try:
+        email_alvo = sec.mascarar_email(c.email)
+        uid_alvo = c.id
+        limpar_dependencias_usuario(db, uid_alvo, c.email)
+        cookie_service.revogar_usuario(uid_alvo)
         db.delete(c)
         db.commit()
+        auditar(db, sec.mascarar_email(caller.email), "CADASTRO_EXCLUIDO_CASCATA", f"Excluiu usuário #{uid_alvo} ({email_alvo})")
         return PlainTextResponse("Deletado com sucesso!")
     except Exception:
         db.rollback()
-        return erro(404, "Registro não encontrado para deleção.")
+        return erro(500, "Não foi possível excluir o registro.")
 
 
-# ---- login
+# ---- login, sessão curta, revogação, recuperação e LGPD
 CREDENCIAIS_INVALIDAS = "Usuário ou senha inválidos."
 
 
 @app.post("/login/entrar")
 async def login(request: Request, db: Session = Depends(get_db)):
     p = await ler_parametros(request)
-    login, senha = (p.get("login") or "").strip(), p.get("senha") or ""
-    manter = str(p.get("manter", "true")).lower() != "false"
+    login_str, senha = (p.get("login") or "").strip(), p.get("senha") or ""
+    manter = str(p.get("manter", "false")).lower() == "true"
     ip = sec.client_ip(request)
 
     # 1) bloqueado por excesso de tentativas -> 429
-    espera = limiter.segundos_bloqueado(ip, login)
+    espera = limiter.segundos_bloqueado(ip, login_str)
     if espera:
+        auditar(db, sec.mascarar_email(login_str), "LOGIN_BLOQUEADO_429", f"IP bloqueado por {espera}s")
         return JSONResponse(
             {"erro": f"Muitas tentativas de login. Tente novamente em {max(1, espera // 60)} min.",
              "retryAfter": espera},
             status_code=429, headers={"Retry-After": str(espera)},
         )
-    if not login or len(login) > 120 or not senha or len(senha) > 72:
+    if not login_str or len(login_str) > 120 or not senha or len(senha) > 72:
         return JSONResponse({"erro": CREDENCIAIS_INVALIDAS}, status_code=400)
 
     # 2) consulta parametrizada via ORM
-    u = db.query(Cadastro).filter_by(nome=login).first() or db.query(Cadastro).filter_by(email=login).first()
+    u = (
+        db.query(Cadastro).filter_by(nome=login_str).first()
+        or db.query(Cadastro).filter_by(email=login_str.lower()).first()
+    )
     if not u or not sec.verificar_senha(senha, u.senha):
-        restantes = limiter.registrar_falha(ip, login)
+        restantes = limiter.registrar_falha(ip, login_str)
+        auditar(db, sec.mascarar_email(login_str), "LOGIN_FALHA", f"Restantes: {restantes}")
         return JSONResponse({"erro": CREDENCIAIS_INVALIDAS, "tentativasRestantes": restantes}, status_code=401)
 
-    limiter.registrar_sucesso(ip, login)
+    limiter.registrar_sucesso(ip, login_str)
     # 3) migração transparente texto puro -> PBKDF2
     if not sec.is_hash(u.senha):
         u.senha = sec.hash_senha(senha)
         db.commit()
         sincronizar_professor(db, u)
+    if not u.uuid:
+        u.uuid = str(uuid_lib.uuid4())
+        db.commit()
     request.session.clear()  # evita session fixation
     request.session["usuarioLogado"] = u.id
 
-    ttl_auth = 30 * 24 * 3600 if manter else 12 * 3600
+    # Sessão curta: 2h padrão ou máx. 24h quando "manter conectado" marcado (cookie HttpOnly, nunca localStorage)
+    ttl_auth = 24 * 3600 if manter else 2 * 3600
     token_auth = cookie_service.assinar(
-        {"uid": u.id, "tipo": u.tipo, "manter": manter},
+        {"uid": u.id, "uuid": u.uuid, "tipo": u.tipo, "manter": manter},
         ttl_segundos=ttl_auth,
     )
     csrf_token = cookie_service.novo_csrf()
     is_sec = cookie_service.is_secure(request)
+    auditar(db, sec.mascarar_email(u.email), "LOGIN_SUCESSO", f"Perfil: {u.tipo}")
 
     resp = JSONResponse({
         "mensagem": "Login realizado com sucesso!",
         "id": str(u.id),
+        "uuid": u.uuid,
         "nome": u.nome,
         "email": u.email,
         "tipo": u.tipo,
@@ -1046,8 +1246,81 @@ async def login(request: Request, db: Session = Depends(get_db)):
 
 @app.post("/login/sair")
 def logout_endpoint(request: Request):
+    cookie_service.revogar_token(_extrair_token_req(request))
+    cookie_service.revogar_token(request.cookies.get(cookie_service.AUTH_COOKIE))
     request.session.clear()
-    resp = JSONResponse({"ok": True, "mensagem": "Sessão encerrada e cookies de autenticação removidos."})
+    resp = JSONResponse({"ok": True, "mensagem": "Sessão encerrada e token invalidado no servidor."})
+    for ck in (cookie_service.AUTH_COOKIE, cookie_service.CSRF_COOKIE, "CLAEX_SESSID"):
+        resp.delete_cookie(ck, path="/")
+    return resp
+
+
+@app.post("/login/recuperar-senha")
+async def login_recuperar_senha(request: Request, db: Session = Depends(get_db)):
+    ip = sec.client_ip(request)
+    espera = solver_limiter.verificar(f"reset|{ip}")
+    if espera:
+        return JSONResponse(
+            {"erro": "Muitas solicitações de recuperação. Aguarde um minuto."},
+            status_code=429,
+            headers={"Retry-After": str(espera)},
+        )
+    p = await ler_parametros(request)
+    email = (p.get("email") or "").strip().lower()
+    if email and sec.EMAIL_VALIDO.match(email):
+        u = db.query(Cadastro).filter_by(email=email).first()
+        if u:
+            reset_store.emitir(u.id)
+            auditar(db, sec.mascarar_email(email), "RECUPERACAO_SENHA_SOLICITADA", "Token temporário 15min gerado")
+    # Mensagem idêntica para evitar enumeração de contas
+    return JSONResponse({
+        "ok": True,
+        "mensagem": "Se o e-mail estiver cadastrado, as instruções de redefinição (válidas por 15 minutos) foram enviadas.",
+    })
+
+
+@app.post("/login/redefinir-senha")
+async def login_redefinir_senha(request: Request, db: Session = Depends(get_db)):
+    p = await ler_parametros(request)
+    tok = (p.get("token") or "").strip()
+    nova_senha = p.get("novaSenha") or p.get("senha") or ""
+    problema = sec.validar_forca(nova_senha)
+    if problema:
+        return JSONResponse({"erro": problema}, status_code=400)
+    uid = reset_store.consumir(tok)
+    if not uid:
+        return JSONResponse({"erro": "Token de recuperação inválido ou expirado."}, status_code=400)
+    u = db.get(Cadastro, uid)
+    if not u:
+        return JSONResponse({"erro": "Token de recuperação inválido ou expirado."}, status_code=400)
+    u.senha = sec.hash_senha(nova_senha)
+    db.commit()
+    sincronizar_professor(db, u)
+    cookie_service.revogar_usuario(u.id)
+    auditar(db, sec.mascarar_email(u.email), "SENHA_REDEFINIDA", "Sessões anteriores revogadas")
+    return JSONResponse({"ok": True, "mensagem": "Senha redefinida com sucesso! Faça login novamente."})
+
+
+@app.delete("/login/minha-conta")
+async def excluir_minha_conta_lgpd(request: Request, db: Session = Depends(get_db)):
+    caller = obter_usuario_atual(request, db)
+    if not caller:
+        return JSONResponse({"erro": "Autenticação obrigatória."}, status_code=401)
+    p = await ler_parametros(request)
+    if not tem_confirmacao_exclusao(request, p):
+        return JSONResponse({"erro": "Confirme a exclusão permanente da conta (?confirmar=true)."}, status_code=400)
+    if is_admin(caller) and db.query(Cadastro).filter(func.lower(Cadastro.tipo) == "administrador").count() <= 1:
+        return JSONResponse({"erro": "Promova outro administrador antes de excluir a última conta administrativa."}, status_code=400)
+    email_msk = sec.mascarar_email(caller.email)
+    uid_alvo = caller.id
+    limpar_dependencias_usuario(db, uid_alvo, caller.email)
+    cookie_service.revogar_token(_extrair_token_req(request))
+    cookie_service.revogar_usuario(uid_alvo)
+    db.delete(caller)
+    db.commit()
+    request.session.clear()
+    auditar(db, email_msk, "CONTA_EXCLUIDA_LGPD", f"Titular solicitou exclusão da conta #{uid_alvo}")
+    resp = JSONResponse({"ok": True, "mensagem": "Sua conta e dados pessoais foram excluídos conforme a LGPD."})
     for ck in (cookie_service.AUTH_COOKIE, cookie_service.CSRF_COOKIE, "CLAEX_SESSID"):
         resp.delete_cookie(ck, path="/")
     return resp
@@ -1055,23 +1328,18 @@ def logout_endpoint(request: Request):
 
 @app.get("/cookies/status")
 def cookies_status(request: Request, db: Session = Depends(get_db)):
-    uid = request.session.get("usuarioLogado")
-    auth_payload = cookie_service.verificar(request.cookies.get(cookie_service.AUTH_COOKIE))
-    if not uid and auth_payload and auth_payload.get("uid"):
-        uid = int(auth_payload["uid"])
-        request.session["usuarioLogado"] = uid
-
+    u = obter_usuario_atual(request, db)
     usuario_obj = None
-    if uid:
-        u = db.get(Cadastro, int(uid))
-        if u:
-            usuario_obj = {
-                "id": str(u.id),
-                "nome": u.nome,
-                "email": u.email,
-                "emailMascarado": sec.mascarar_email(u.email),
-                "tipo": u.tipo,
-            }
+    if u:
+        request.session["usuarioLogado"] = u.id
+        usuario_obj = {
+            "id": str(u.id),
+            "uuid": u.uuid,
+            "nome": u.nome,
+            "email": u.email,
+            "emailMascarado": sec.mascarar_email(u.email),
+            "tipo": u.tipo,
+        }
 
     consent_payload = cookie_service.verificar(request.cookies.get(cookie_service.CONSENT_COOKIE))
     consentimento = (
@@ -1150,8 +1418,10 @@ async def cookies_preferencias(request: Request, body: dict = Body(default={})):
 
 @app.post("/cookies/revogar")
 def cookies_revogar(request: Request):
+    cookie_service.revogar_token(_extrair_token_req(request))
+    cookie_service.revogar_token(request.cookies.get(cookie_service.AUTH_COOKIE))
     request.session.clear()
-    resp = JSONResponse({"ok": True, "mensagem": "Todos os cookies e sessões foram revogados."})
+    resp = JSONResponse({"ok": True, "mensagem": "Todos os cookies e sessões foram revogados no servidor."})
     for ck in (cookie_service.AUTH_COOKIE, cookie_service.CONSENT_COOKIE, cookie_service.CSRF_COOKIE, "CLAEX_SESSID"):
         resp.delete_cookie(ck, path="/")
     return resp
@@ -1168,13 +1438,26 @@ def professores_listar(db: Session = Depends(get_db)):
     return [s_professor(p) for p in db.query(Professor).all()]
 
 
-# ---- salas
-def _sala_from_body(sala: Sala, body: dict):
-    sala.nome_sala = body.get("nome_sala")
-    sala.duracao_aula = int(body.get("duracao_aula", 0))
-    sala.duracao_intervalo = int(body.get("duracao_intervalo", 0))
-    sala.quant_aula = int(body.get("quant_aula", 0))
-    sala.inicio_aula = parse_time(body.get("inicio_aula"))
+# ---- salas (DTO validado contra Mass Assignment + RBAC Admin)
+def _validar_e_popular_sala(sala: Sala, body: dict) -> Optional[str]:
+    nome = str(body.get("nome_sala") or "").strip()
+    if not nome or len(nome) < 2 or len(nome) > 120 or "<" in nome or ">" in nome:
+        return "Nome da sala inválido (2 a 120 caracteres, sem tags HTML)."
+    try:
+        dur_aula = int(body.get("duracao_aula", 50))
+        dur_int = int(body.get("duracao_intervalo", 20))
+        q_aula = int(body.get("quant_aula", 5))
+        ini = parse_time(body.get("inicio_aula"))
+    except Exception:
+        return "Parâmetros numéricos ou de horário da sala são inválidos."
+    if not (10 <= dur_aula <= 240) or not (0 <= dur_int <= 120) or not (1 <= q_aula <= 12):
+        return "Valores fora dos limites permitidos para duração/quantidade de aulas."
+    sala.nome_sala = nome
+    sala.duracao_aula = dur_aula
+    sala.duracao_intervalo = dur_int
+    sala.quant_aula = q_aula
+    sala.inicio_aula = ini
+    return None
 
 
 @app.get("/salas/listar")
@@ -1186,47 +1469,74 @@ def salas_listar(db: Session = Depends(get_db)):
 def salas_buscar(id: int, db: Session = Depends(get_db)):
     s = db.get(Sala, id)
     if not s:
-        return erro(500, "Sala não encontrada")
+        return erro(404, "Sala não encontrada")
     return s_sala(s)
 
 
 @app.post("/salas/salvar")
-def salas_salvar(body: dict = Body(...), db: Session = Depends(get_db)):
+def salas_salvar(request: Request, body: dict = Body(...), db: Session = Depends(get_db)):
+    caller = obter_usuario_atual(request, db)
+    if not caller:
+        return erro(401, "Autenticação obrigatória.")
+    if not is_admin(caller):
+        auditar(db, sec.mascarar_email(caller.email), "ACESSO_NEGADO_RBAC", "POST /salas/salvar")
+        return erro(403, "Apenas administradores podem criar salas.")
     s = Sala()
-    _sala_from_body(s, body)
-    esc = body.get("escola")
-    if isinstance(esc, dict) and esc.get("id"):
-        s.id_escola = int(esc["id"])
+    problema = _validar_e_popular_sala(s, body)
+    if problema:
+        return erro(400, problema)
+    # Anti-Mass-Assignment: vincula sempre ao administrador autenticado (ignora 'escola' arbitrário do body)
+    s.id_escola = caller.id
     db.add(s)
     db.commit()
     db.refresh(s)
+    auditar(db, sec.mascarar_email(caller.email), "SALA_CRIADA", f"Sala #{s.id_sala}: {s.nome_sala}")
     return s_sala(s)
 
 
 @app.put("/salas/{id}")
-def salas_atualizar(id: int, body: dict = Body(...), db: Session = Depends(get_db)):
+def salas_atualizar(id: int, request: Request, body: dict = Body(...), db: Session = Depends(get_db)):
+    caller = obter_usuario_atual(request, db)
+    if not caller:
+        return erro(401, "Autenticação obrigatória.")
+    if not is_admin(caller):
+        return erro(403, "Apenas administradores podem editar salas.")
     s = db.get(Sala, id)
     if not s:
-        return erro(500, "Sala não encontrada")
-    _sala_from_body(s, body)
+        return erro(404, "Sala não encontrada")
+    problema = _validar_e_popular_sala(s, body)
+    if problema:
+        return erro(400, problema)
     db.commit()
+    auditar(db, sec.mascarar_email(caller.email), "SALA_ATUALIZADA", f"Sala #{s.id_sala}: {s.nome_sala}")
     return s_sala(s)
 
 
 @app.delete("/salas/{id}")
-def salas_deletar(id: int, db: Session = Depends(get_db)):
+def salas_deletar(id: int, request: Request, db: Session = Depends(get_db)):
+    caller = obter_usuario_atual(request, db)
+    if not caller:
+        return erro(401, "Autenticação obrigatória.")
+    if not is_admin(caller):
+        return erro(403, "Apenas administradores podem remover salas.")
+    if not tem_confirmacao_exclusao(request):
+        return erro(400, "Confirmação explícita obrigatória para exclusão em cascata (?confirmar=true).")
     s = db.get(Sala, id)
-    if s:
-        for g in db.query(Grade).filter_by(id_sala=id).all():
-            db.query(Aula).filter_by(id_grade=g.id).delete()
-            db.delete(g)
-        db.query(RegraIaGrade).filter_by(id_sala=id).delete()
-        db.delete(s)
-        db.commit()
+    if not s:
+        return erro(404, "Sala não encontrada")
+    nome_antigo = s.nome_sala
+    for g in db.query(Grade).filter_by(id_sala=id).all():
+        db.query(Aula).filter_by(id_grade=g.id).delete()
+        db.delete(g)
+    db.query(RegraIaGrade).filter_by(id_sala=id).delete()
+    db.delete(s)
+    db.commit()
+    auditar(db, sec.mascarar_email(caller.email), "SALA_EXCLUIDA_CASCATA", f"Excluiu sala #{id} ({nome_antigo}) e grades")
     return PlainTextResponse("Sala removida")
 
 
-# ---- grade & otimizador multi-modelo IA
+
+# ---- grade & otimizador multi-modelo IA (RBAC + Rate Limit + Limites de Payload)
 @app.get("/grade/buscar/{id}")
 def grade_buscar(id: int, db: Session = Depends(get_db)):
     return [[s_aula(a) for a in dia] for dia in buscar_grade(db, id)]
@@ -1235,13 +1545,31 @@ def grade_buscar(id: int, db: Session = Depends(get_db)):
 @app.post("/grade/gerargrade/{id_sala}")
 def grade_gerar(
     id_sala: int,
+    request: Request,
     estrategia: str = Query("memetico-sa"),
     materias: Optional[list] = Body(default=None),
     db: Session = Depends(get_db),
 ):
+    caller = obter_usuario_atual(request, db)
+    if not caller:
+        return erro(401, "Autenticação obrigatória.")
+    if not is_admin(caller):
+        auditar(db, sec.mascarar_email(caller.email), "ACESSO_NEGADO_RBAC", f"POST /grade/gerargrade/{id_sala}")
+        return erro(403, "Apenas administradores podem gerar grades.")
+
+    espera = solver_limiter.verificar(f"solver|{sec.client_ip(request)}|{caller.id}")
+    if espera:
+        return JSONResponse(
+            {"erro": "Limite de execuções do otimizador atingido. Aguarde alguns segundos."},
+            status_code=429,
+            headers={"Retry-After": str(espera)},
+        )
+    if materias is not None and len(materias) > 60:
+        return erro(400, "Lista de matérias excede o limite permitido (máx. 60).")
+
     sala = db.get(Sala, id_sala)
     if not sala:
-        return erro(500, "Sala não encontrada")
+        return erro(404, "Sala não encontrada")
     g = Grade(id_sala=id_sala)
     db.add(g)
     db.commit()
@@ -1249,16 +1577,18 @@ def grade_gerar(
 
     itens = []
     for m in materias or []:
-        im, ip = m.get("id_materia"), m.get("id_professor")
+        if not isinstance(m, dict):
+            continue
+        im, ip_obj = m.get("id_materia"), m.get("id_professor")
         itens.append(
             {
-                "materia": db.get(Materia, im["id_materia"]) if isinstance(im, dict) and im.get("id_materia") else None,
-                "professor": db.get(Professor, ip["id_professor"])
-                if isinstance(ip, dict) and ip.get("id_professor")
+                "materia": db.get(Materia, int(im["id_materia"])) if isinstance(im, dict) and im.get("id_materia") else None,
+                "professor": db.get(Professor, int(ip_obj["id_professor"]))
+                if isinstance(ip_obj, dict) and ip_obj.get("id_professor")
                 else None,
             }
         )
-    qa = sala.quant_aula if sala.quant_aula > 0 else 5
+    qa = min(12, sala.quant_aula if sala.quant_aula > 0 else 5)
     existentes = grades_da_escola(db, sala)
     regras = (
         db.query(RegraIaGrade)
@@ -1289,6 +1619,7 @@ def grade_gerar(
             linha.append(a)
         saida.append(linha)
     db.commit()
+    auditar(db, sec.mascarar_email(caller.email), "GRADE_GERADA", f"Sala #{id_sala} ({estrategia})")
     return [[s_aula(a) for a in dia] for dia in saida]
 
 
@@ -1310,13 +1641,28 @@ def grade_ia_regras(id_sala: int, db: Session = Depends(get_db)):
 
 
 @app.post("/grade/ia/aprender/{id_sala}")
-def grade_ia_aprender(id_sala: int, body: dict = Body(...), db: Session = Depends(get_db)):
-    tipo = str(body.get("tipoRegra") or "PROIBICAO").upper()
-    alvo = str(body.get("alvo") or "GLOBAL").strip()
-    dia_sem = str(body.get("diaSemana") if body.get("diaSemana") is not None else "Todos")
-    max_seg = int(body.get("maxAulasSeguidas") or 2)
-    max_dia = int(body.get("maxAulasDiaProfessor") or 2)
-    desc = str(body.get("descricao") or "Regra pedagógica Motor CLAEX").strip()
+def grade_ia_aprender(id_sala: int, request: Request, body: dict = Body(...), db: Session = Depends(get_db)):
+    caller = obter_usuario_atual(request, db)
+    if not caller:
+        return erro(401, "Autenticação obrigatória.")
+    if not is_admin(caller):
+        return erro(403, "Apenas administradores podem cadastrar regras de IA.")
+    espera = solver_limiter.verificar(f"ia|{sec.client_ip(request)}|{caller.id}")
+    if espera:
+        return JSONResponse(
+            {"erro": "Muitas chamadas ao motor de IA. Aguarde um minuto."},
+            status_code=429,
+            headers={"Retry-After": str(espera)},
+        )
+
+    tipo = str(body.get("tipoRegra") or body.get("tipo") or "PROIBICAO").upper()[:40]
+    alvo = str(body.get("alvo") or body.get("materiaAlvo") or "GLOBAL").strip()[:120]
+    dia_sem = str(body.get("diaSemana") if body.get("diaSemana") is not None else "Todos")[:30]
+    max_seg = max(1, min(6, int(body.get("maxAulasSeguidas") or 2)))
+    max_dia = max(1, min(10, int(body.get("maxAulasDiaProfessor") or 2)))
+    desc = str(body.get("descricao") or body.get("regra") or "Regra pedagógica Motor CLAEX").strip()[:500]
+    if "<" in desc or ">" in desc or "<" in alvo or ">" in alvo:
+        return erro(400, "Descrição ou alvo contém caracteres inválidos.")
 
     parecer = (
         f"[Motor Neuro-Simbólico CLAEX v10] Diretriz '{tipo}' para '{alvo}' validada. "
@@ -1336,24 +1682,40 @@ def grade_ia_aprender(id_sala: int, body: dict = Body(...), db: Session = Depend
     db.add(regra)
     db.commit()
     db.refresh(regra)
+    auditar(db, sec.mascarar_email(caller.email), "REGRA_IA_CRIADA", f"Sala #{id_sala}: {tipo}")
     return s_regra(regra)
 
 
 @app.delete("/grade/ia/regras/{id_regra}")
-def grade_ia_remover_regra(id_regra: int, db: Session = Depends(get_db)):
+def grade_ia_remover_regra(id_regra: int, request: Request, db: Session = Depends(get_db)):
+    caller = obter_usuario_atual(request, db)
+    if not caller:
+        return erro(401, "Autenticação obrigatória.")
+    if not is_admin(caller):
+        return erro(403, "Apenas administradores podem remover regras de IA.")
     r = db.get(RegraIaGrade, id_regra)
     if r:
         db.delete(r)
         db.commit()
+        auditar(db, sec.mascarar_email(caller.email), "REGRA_IA_REMOVIDA", f"Regra #{id_regra}")
     return PlainTextResponse("Regra de IA removida com sucesso!")
 
 
 @app.get("/grade/ia/analisar/{id_sala}")
 def grade_ia_analisar(
     id_sala: int,
+    request: Request,
     modelo: str = Query("gemini-2.5-pro"),
     db: Session = Depends(get_db),
 ):
+    espera = solver_limiter.verificar(f"ia_analise|{sec.client_ip(request)}")
+    if espera:
+        return JSONResponse(
+            {"erro": "Muitas solicitações de análise IA. Aguarde um minuto."},
+            status_code=429,
+            headers={"Retry-After": str(espera)},
+        )
+    modelo = (modelo or "gemini-2.5-pro")[:60]
     sala = db.get(Sala, id_sala)
     matriz = buscar_grade(db, id_sala)
     regras = (
@@ -1383,7 +1745,8 @@ def grade_ia_analisar(
         )
     else:
         mats_unicas = {a.materia.nome_materia for d in matriz for a in d if a and a.materia}
-        profs_unicos = {a.professor.nome_professor for d in matriz for a in d if a and a.professor}
+        # Sem envio de dados pessoais (PII) ao modelo: conta apenas IDs anonimizados de docentes
+        profs_unicos = {a.professor.id_professor for d in matriz for a in d if a and a.professor}
         parecer = (
             f"🧠 PARECER EXECUTIVO · MOTOR NEURO-SIMBÓLICO CLAEX v10 [{modelo.upper()}]\n\n"
             f"1) Equilíbrio Cognitivo ({eq_cog}%) & Ergonomia Mental:\n"
@@ -1412,28 +1775,36 @@ def grade_ia_analisar(
     }
 
 
-# ---- área do professor
-def resolver_prof(db: Session, request: Request, id_professor: Optional[int]) -> Optional[Cadastro]:
-    uid = request.session.get("usuarioLogado")
-    if not uid:
-        auth_ck = cookie_service.verificar(request.cookies.get(cookie_service.AUTH_COOKIE))
-        if auth_ck and auth_ck.get("uid"):
-            uid = int(auth_ck["uid"])
-    if uid:
-        c = db.get(Cadastro, int(uid))
-        if c:
-            return c
-    return db.get(Cadastro, id_professor) if id_professor is not None else None
+# ---- área do professor (RBAC + anti-IDOR: NUNCA aceita idProfessor sem sessão autenticada)
+NAO_IDENT = "Autenticação obrigatória como professor ou administrador."
 
 
-NAO_IDENT = "Professor não identificado."
+def autorizar_professor_alvo(
+    db: Session, request: Request, id_professor: Optional[int]
+) -> tuple[Optional[Cadastro], Optional[Cadastro], Optional[PlainTextResponse]]:
+    """Retorna (caller, professor_alvo, resposta_erro)."""
+    caller = obter_usuario_atual(request, db)
+    if not caller:
+        return None, None, erro(401, NAO_IDENT)
+    if not (is_professor(caller) or is_admin(caller)):
+        auditar(db, sec.mascarar_email(caller.email), "ACESSO_NEGADO_RBAC", "Área do professor acessada por aluno")
+        return caller, None, erro(403, "Acesso restrito a professores e administradores.")
+    if is_admin(caller) and id_professor is not None and id_professor != caller.id:
+        alvo = db.get(Cadastro, int(id_professor))
+        if not alvo:
+            return caller, None, erro(404, "Professor não encontrado.")
+        return caller, alvo, None
+    if id_professor is not None and int(id_professor) != caller.id:
+        auditar(db, sec.mascarar_email(caller.email), "IDOR_BLOQUEADO", f"Tentou acessar idProfessor={id_professor}")
+        return caller, None, erro(403, "Operação não autorizada: você só pode acessar seus próprios dados.")
+    return caller, caller, None
 
 
 @app.get("/professor/disponibilidade")
 def disp_listar(request: Request, idProfessor: Optional[int] = None, db: Session = Depends(get_db)):
-    p = resolver_prof(db, request, idProfessor)
-    if not p:
-        return erro(401, "Professor não identificado. Faça login novamente.")
+    _, p, err_resp = autorizar_professor_alvo(db, request, idProfessor)
+    if err_resp:
+        return err_resp
     return [s_disp(d) for d in db.query(Disponibilidade).filter_by(id_professor=p.id).all()]
 
 
@@ -1450,11 +1821,14 @@ def disp_salvar(
             if idProfessor is not None
             else (int(body["idProfessor"]) if body.get("idProfessor") is not None else None)
         )
-        p = resolver_prof(db, request, idp)
-        if not p:
-            return erro(401, NAO_IDENT)
+        _, p, err_resp = autorizar_professor_alvo(db, request, idp)
+        if err_resp:
+            return err_resp
         ini, fim = parse_time(body.get("horarioInicial")), parse_time(body.get("horarioFinal"))
-        dia = str(body.get("diaSemana", "Segunda-feira"))
+        dia = str(body.get("diaSemana", "Segunda-feira"))[:20]
+        obs = str(body["observacao"])[:240] if body.get("observacao") is not None else ""
+        if "<" in obs or ">" in obs:
+            return erro(400, "Observação contém caracteres inválidos.")
         if not fim > ini:
             return erro(400, "O horário final deve ser posterior ao horário inicial.")
         for it in db.query(Disponibilidade).filter_by(id_professor=p.id, diaSemana=dia).all():
@@ -1465,14 +1839,14 @@ def disp_salvar(
             diaSemana=dia,
             horarioInicial=ini,
             horarioFinal=fim,
-            modalidade=str(body.get("modalidade", "Presencial")),
-            observacao=str(body["observacao"]) if body.get("observacao") is not None else "",
+            modalidade=str(body.get("modalidade", "Presencial"))[:20],
+            observacao=obs,
             status="Disponível",
         )
         db.add(d)
         db.commit()
         db.refresh(d)
-        auditar(db, p.nome, "CADASTRAR_DISPONIBILIDADE", f"Cadastrou intervalo no dia {dia}")
+        auditar(db, sec.mascarar_email(p.email), "CADASTRAR_DISPONIBILIDADE", f"Cadastrou intervalo no dia {dia}")
         return s_disp(d)
     except Exception:
         db.rollback()
@@ -1486,25 +1860,26 @@ def disp_deletar(
     idProfessor: Optional[int] = None,
     db: Session = Depends(get_db),
 ):
-    p = resolver_prof(db, request, idProfessor)
-    if not p:
-        return erro(401, NAO_IDENT)
+    caller, p, err_resp = autorizar_professor_alvo(db, request, idProfessor)
+    if err_resp:
+        return err_resp
     d = db.get(Disponibilidade, id)
     if not d:
-        return erro(500, "Registro não encontrado")
-    if d.id_professor != p.id:
+        return erro(404, "Registro não encontrado")
+    if d.id_professor != p.id and not is_admin(caller):
+        auditar(db, sec.mascarar_email(caller.email), "IDOR_BLOQUEADO", f"DELETE disponibilidade #{id}")
         return erro(403, "Operação não autorizada para este perfil.")
     db.delete(d)
     db.commit()
-    auditar(db, p.nome, "REMOVER_DISPONIBILIDADE", f"Removeu registro #{id}")
+    auditar(db, sec.mascarar_email(caller.email), "REMOVER_DISPONIBILIDADE", f"Removeu registro #{id}")
     return PlainTextResponse("Disponibilidade removida com sucesso!")
 
 
 @app.get("/professor/materias")
 def mp_listar(request: Request, idProfessor: Optional[int] = None, db: Session = Depends(get_db)):
-    p = resolver_prof(db, request, idProfessor)
-    if not p:
-        return erro(401, NAO_IDENT)
+    _, p, err_resp = autorizar_professor_alvo(db, request, idProfessor)
+    if err_resp:
+        return err_resp
     return [s_mp(m) for m in db.query(MateriaProfessor).filter_by(id_professor=p.id).all()]
 
 
@@ -1521,12 +1896,12 @@ def mp_vincular(
             if idProfessor is not None
             else (int(body["idProfessor"]) if body.get("idProfessor") is not None else None)
         )
-        p = resolver_prof(db, request, idp)
-        if not p:
-            return erro(401, NAO_IDENT)
+        _, p, err_resp = autorizar_professor_alvo(db, request, idp)
+        if err_resp:
+            return err_resp
         nome = str(body["nomeMateria"]).strip() if body.get("nomeMateria") is not None else ""
-        if not nome:
-            return erro(400, "Informe o nome da matéria.")
+        if not nome or len(nome) > 120 or "<" in nome or ">" in nome:
+            return erro(400, "Informe um nome de matéria válido.")
         mat = db.query(Materia).filter(func.lower(Materia.nome_materia) == nome.lower()).first()
         if not mat:
             mat = Materia(nome_materia=nome)
@@ -1535,17 +1910,20 @@ def mp_vincular(
             db.refresh(mat)
         if db.query(MateriaProfessor).filter_by(id_professor=p.id, id_materia=mat.id_materia).first():
             return erro(400, "Esta matéria já está vinculada ao seu perfil.")
+        desc = str(body["descricao"])[:400] if body.get("descricao") is not None else None
+        if desc and ("<" in desc or ">" in desc):
+            return erro(400, "Descrição contém caracteres inválidos.")
         mp = MateriaProfessor(
             id_professor=p.id,
             id_materia=mat.id_materia,
-            nivelEnsino=str(body.get("nivelEnsino", "Médio")),
-            experiencia=str(body.get("experiencia", "1 ano")),
-            descricao=str(body["descricao"]) if body.get("descricao") is not None else None,
+            nivelEnsino=str(body.get("nivelEnsino", "Médio"))[:60],
+            experiencia=str(body.get("experiencia", "1 ano"))[:60],
+            descricao=desc,
         )
         db.add(mp)
         db.commit()
         db.refresh(mp)
-        auditar(db, p.nome, "VINCULAR_MATERIA", f"Vinculou a matéria ID: {mat.id_materia}")
+        auditar(db, sec.mascarar_email(p.email), "VINCULAR_MATERIA", f"Vinculou a matéria ID: {mat.id_materia}")
         return s_mp(mp)
     except Exception:
         db.rollback()
@@ -1559,17 +1937,18 @@ def mp_desvincular(
     idProfessor: Optional[int] = None,
     db: Session = Depends(get_db),
 ):
-    p = resolver_prof(db, request, idProfessor)
-    if not p:
-        return erro(401, NAO_IDENT)
+    caller, p, err_resp = autorizar_professor_alvo(db, request, idProfessor)
+    if err_resp:
+        return err_resp
     mp = db.get(MateriaProfessor, id)
     if not mp:
-        return erro(500, "Vínculo de matéria não encontrado.")
-    if mp.id_professor != p.id:
+        return erro(404, "Vínculo de matéria não encontrado.")
+    if mp.id_professor != p.id and not is_admin(caller):
+        auditar(db, sec.mascarar_email(caller.email), "IDOR_BLOQUEADO", f"DELETE materia_professor #{id}")
         return erro(403, "Operação não autorizada para este perfil.")
     db.delete(mp)
     db.commit()
-    auditar(db, p.nome, "REMOVER_MATERIA", f"Desvinculou o registro de matéria #{id}")
+    auditar(db, sec.mascarar_email(caller.email), "REMOVER_MATERIA", f"Desvinculou o registro de matéria #{id}")
     return PlainTextResponse("Matéria desvinculada com sucesso!")
 
 

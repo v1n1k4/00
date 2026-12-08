@@ -22,6 +22,7 @@ public class ProfessorEntity {
     private String nome_professor;
 
     @Column(nullable = false)
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String email_professor;
 
     @Column(nullable = false)

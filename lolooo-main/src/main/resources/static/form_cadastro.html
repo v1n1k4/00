@@ -2,14 +2,14 @@
 <html lang="pt-br" data-surface="editorial" data-accent="lime">
 <head>
     <meta charset="UTF-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self';">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' https://v1n1k4.github.io http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self';">
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CLAEX // Criar Conta</title>
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/minimal.css">
     <link rel="stylesheet" href="css/brutalist.css">
-    <script src="https://cdn.jsdelivr.net/npm/motion@11.15.0/dist/motion.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/motion@11.15.0/dist/motion.js" integrity="sha384-p/FBA0dze7cQ6Euas9kaDCGLdQw41rL6ZncVpZ4QzbUQlkTUet1/K3bB6MVePXfe" crossorigin="anonymous"></script>
     <style>
         #msg-erro {
             display: none;
@@ -105,13 +105,15 @@
                         <label style="font-size: 0.8rem; color: var(--text-secondary); display: block; margin-bottom: 6px;">Senha de Acesso</label>
                         <input type="password" id="senha" placeholder="Mín. 8 caracteres (letras e números)" minlength="8" maxlength="72" autocomplete="new-password">
                     </div>
-                    <div>
-                        <label style="font-size: 0.8rem; color: var(--text-secondary); display: block; margin-bottom: 6px;">Tipo de Perfil</label>
-                        <select id="tipo" name="tipo">
-                            <option value="aluno">Aluno / Estudante (Apenas visualizar grades)</option>
-                            <option value="professor">Professor / Docente (Cadastrar matérias, horários e ver grades)</option>
-                            <option value="administrador">Administrador / Escola (Acesso total ao sistema)</option>
-                        </select>
+                    <input type="hidden" id="tipo" value="aluno">
+                    <div style="font-size: 0.78rem; padding: 10px 12px; border: 1.5px solid var(--border-card); background: rgba(47, 91, 234, 0.06);">
+                        <strong>Perfil inicial: ALUNO.</strong> Perfis de Professor e Administração são concedidos apenas por um administrador autenticado.
+                    </div>
+                    <div style="margin-top: 6px;">
+                        <label style="font-size: 0.76rem; color: var(--text-secondary); display: flex; gap: 8px; align-items: flex-start; cursor: pointer;">
+                            <input type="checkbox" id="lgpd_consent" required style="margin-top: 3px; width: auto;">
+                            <span>Concordo com o tratamento de nome e e-mail apenas para acesso escolar (LGPD), podendo excluir minha conta a qualquer momento.</span>
+                        </label>
                     </div>
 
                     <div id="msg-erro"></div>
@@ -127,18 +129,28 @@
     </main>
 
     <script src="js/claex-notify.js"></script>
-    <script src="js/api.js"></script>
+    <script src="js/api.js?v=3"></script>
     <script>
         document.querySelector(".submit").addEventListener("click", async function () {
             const btn = document.querySelector(".submit");
             const nome  = document.getElementById("nome").value.trim();
             const email = document.getElementById("email").value.trim();
             const senha = document.getElementById("senha").value.trim();
-            const tipo  = document.getElementById("tipo").value;
+            const lgpdOk = document.getElementById("lgpd_consent").checked;
             const msgErro = document.getElementById("msg-erro");
 
             if (nome === "" || email === "" || senha === "") {
                 msgErro.textContent = "Preencha todos os campos para continuar!";
+                msgErro.style.display = "block";
+                return;
+            }
+            if (senha.length < 8 || !/[A-Za-z]/.test(senha) || !/\d/.test(senha)) {
+                msgErro.textContent = "A senha deve ter pelo menos 8 caracteres, contendo letras e números.";
+                msgErro.style.display = "block";
+                return;
+            }
+            if (!lgpdOk) {
+                msgErro.textContent = "Confirme o consentimento LGPD para prosseguir.";
                 msgErro.style.display = "block";
                 return;
             }
@@ -148,10 +160,10 @@
             btn.textContent = "Gravando no Banco de Dados...";
 
             try {
-                const result = await window.API.cadastros.salvar(nome, email, senha, tipo);
+                const result = await window.API.cadastros.salvar(nome, email, senha, "aluno");
 
                 if (result.ok) {
-                    const loginRes = await window.API.login(email, senha, true);
+                    const loginRes = await window.API.login(email, senha, false);
                     if (loginRes.ok) {
                         window.location.href = window.API.rotaInicialPorPerfil(loginRes.data);
                         return;

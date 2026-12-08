@@ -37,6 +37,7 @@ backend_python/data
 
 # Arquivos pesados de documentação/mídia que o servidor não precisa em runtime
 *.zip
+*.apk
 docs/*.mp4
 obsidian-vault
 android

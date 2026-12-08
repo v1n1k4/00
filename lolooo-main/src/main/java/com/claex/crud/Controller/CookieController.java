@@ -37,21 +37,11 @@ public class CookieController {
     @GetMapping("/status")
     public ResponseEntity<Map<String, Object>> status(HttpServletRequest request, HttpSession session) {
         CadastroEntity usuario = null;
-        Object sessObj = session != null ? session.getAttribute("usuarioLogado") : null;
-        if (sessObj instanceof CadastroEntity) {
-            usuario = (CadastroEntity) sessObj;
-        } else {
-            Map<String, Object> authPayload = cookieService.verificar(
-                    cookieService.lerCookie(request, CookieService.AUTH_COOKIE));
-            if (authPayload != null && authPayload.get("uid") != null) {
-                Long uid = Long.valueOf(String.valueOf(authPayload.get("uid")));
-                Optional<CadastroEntity> opt = cadastroRepository.findById(uid);
-                if (opt.isPresent()) {
-                    usuario = opt.get();
-                    if (session != null) {
-                        session.setAttribute("usuarioLogado", usuario);
-                    }
-                }
+        Object callerAttr = request.getAttribute(com.claex.crud.security.ClaexAuthFilter.REQ_USER_ATTR);
+        if (callerAttr instanceof CadastroEntity c) {
+            usuario = c;
+            if (session != null) {
+                session.setAttribute("usuarioLogado", usuario);
             }
         }
 
@@ -59,6 +49,7 @@ public class CookieController {
         if (usuario != null) {
             userJson = new HashMap<>();
             userJson.put("id", String.valueOf(usuario.getId()));
+            userJson.put("uuid", usuario.getUuid());
             userJson.put("nome", usuario.getNome());
             userJson.put("email", usuario.getEmail());
             userJson.put("emailMascarado", CookieService.mascararEmail(usuario.getEmail()));
@@ -147,6 +138,8 @@ public class CookieController {
 
     @PostMapping("/revogar")
     public ResponseEntity<Map<String, Object>> revogar(HttpServletRequest request, HttpSession session) {
+        cookieService.revogarToken(cookieService.extrairToken(request));
+        cookieService.revogarToken(cookieService.lerCookie(request, CookieService.AUTH_COOKIE));
         if (session != null) {
             session.invalidate();
         }
@@ -157,6 +150,6 @@ public class CookieController {
                 .header(HttpHeaders.SET_COOKIE, cookieService.expirarCookie(CookieService.CSRF_COOKIE, sec).toString())
                 .header(HttpHeaders.SET_COOKIE, cookieService.expirarCookie("CLAEX_SESSID", sec).toString())
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
-                .body(Map.of("ok", true, "mensagem", "Todos os cookies e sessões foram revogados."));
+                .body(Map.of("ok", true, "mensagem", "Todos os cookies e sessões foram revogados no servidor."));
     }
 }

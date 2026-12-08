@@ -2,7 +2,7 @@
 <html lang="pt-br" data-surface="editorial" data-accent="lime">
 <head>
     <meta charset="UTF-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self';">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' https://v1n1k4.github.io http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self';">
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CLAEX — Automação inteligente de grades horárias</title>
@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/minimal.css">
     <link rel="stylesheet" href="css/brutalist.css?v=17">
-    <script src="https://cdn.jsdelivr.net/npm/motion@11.15.0/dist/motion.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/motion@11.15.0/dist/motion.js" integrity="sha384-p/FBA0dze7cQ6Euas9kaDCGLdQw41rL6ZncVpZ4QzbUQlkTUet1/K3bB6MVePXfe" crossorigin="anonymous"></script>
 
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><polygon points='10,8 47,8 47,92 10,92 38,50' fill='%230A0A0B'/><polygon points='53,8 90,8 62,50 90,92 53,92' fill='%232F5BEA'/></svg>">
     <meta name="theme-color" content="#0F172A">
@@ -95,8 +95,7 @@
         <p class="cx-intro-sub">Motor inteligente de grades escolares</p>
         <div class="cx-intro-actions">
             <a href="form_login.html?nosplash=1" class="btn-neon">Entrar / Cadastrar</a>
-            <a href="CLAEX-android.apk" download="CLAEX-android.apk" class="btn-ghost" style="background:#FFFFFF !important;color:#0F172A !important;">⬇ Baixar App (.APK)</a>
-            <a href="CLAEX-projeto-completo.zip" download="CLAEX-projeto-completo.zip" class="btn-ghost" style="background:#DBEAFE !important;color:#0F172A !important;">⬇ Projeto Completo (.ZIP)</a>
+            <a href="#como" class="btn-ghost" style="background:#FFFFFF !important;color:#0F172A !important;">Como funciona ↓</a>
         </div>
         <a href="#como" class="cx-scroll">Role para baixo <span aria-hidden="true">↓</span></a>
     </section>
@@ -309,12 +308,15 @@
                 <div class="footer-col"><h4>Acesso</h4><a href="form_login.html">Login</a><a href="form_cadastro.html">Cadastro</a><a href="form_nova_sala.html">Nova sala</a><a href="tabela_cadastros.html">Professores</a></div>
             </div>
         </div>
-        <div class="footer-bottom"><div>© 2026 CLAEX. Todos os direitos reservados.</div></div>
+        <div class="footer-bottom">
+            <div>© 2026 CLAEX. Todos os direitos reservados.</div>
+            <div style="font-size: 0.76rem; opacity: 0.85; margin-top: 4px;">LGPD: dados pessoais tratados exclusivamente para gestão escolar, com exclusão de conta pelo titular a qualquer momento.</div>
+        </div>
     </div>
 </footer>
 
 <script src="js/claex-notify.js"></script>
-<script src="js/api.js"></script>
+<script src="js/api.js?v=3"></script>
 <script src="js/webgl-background.js"></script>
 <script src="js/motion-ui.js"></script>
 <script src="js/unlumen-effects.js"></script>

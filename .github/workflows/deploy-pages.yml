@@ -26,16 +26,14 @@ jobs:
       - name: Checkout do repositório
         uses: actions/checkout@v4
 
-      - name: Preparar pacote estático + Manifesto PWA Android + Projeto ZIP
+      - name: Preparar pacote estático seguro (sem arquivos .ZIP ou .APK públicos)
         run: |
           mkdir -p _site
           cp -r lolooo-main/src/main/resources/static/* _site/
           if [ -d lolooo-main/src/main/resources/static/.well-known ]; then
             cp -r lolooo-main/src/main/resources/static/.well-known _site/
           fi
-          if [ -f CLAEX-projeto-completo.zip ]; then
-            cp CLAEX-projeto-completo.zip _site/CLAEX-projeto-completo.zip
-          fi
+          rm -f _site/*.zip _site/*.apk _site/*.aab
           touch _site/.nojekyll
 
       - name: Configurar GitHub Pages

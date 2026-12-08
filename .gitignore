@@ -29,8 +29,8 @@ node_modules/
 package-lock.json
 android/
 *.apk
-!lolooo-main/src/main/resources/static/CLAEX-android.apk
 *.aab
+*.zip
 
 # Databases & Local Runtime Data
 /data/
