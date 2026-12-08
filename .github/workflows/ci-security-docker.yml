@@ -46,7 +46,7 @@ jobs:
           kill $SERVER_PID || true
 
       - name: Configurar Java 17 (Eclipse Temurin) e compilar Back-End Spring Boot
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: "temurin"
           java-version: "17"
