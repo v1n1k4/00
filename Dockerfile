@@ -50,7 +50,7 @@ RUN pip install --no-cache-dir --upgrade pip \
 #    e o front-end estático institucional (com manifesto PWA Android)
 COPY --chown=claexuser:claexgroup backend_python/main.py backend_python/security.py /app/
 COPY --chown=claexuser:claexgroup lolooo-main/src/main/resources/static/ /app/static/
-RUN rm -f /app/static/*.apk /app/static/*.zip
+RUN rm -f /app/static/*.apk /app/static/*.zip /app/static/*.aab
 
 # 5. Abandona o root: a aplicação roda como claexuser
 USER claexuser
