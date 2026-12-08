@@ -24,7 +24,7 @@ jobs:
           node-version: "20"
 
       - name: Configurar Java 21 (compatível com Android Gradle Plugin / Capacitor 6)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: "temurin"
           java-version: "21"
