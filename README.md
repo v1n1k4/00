@@ -96,7 +96,7 @@ docker compose --profile java up --build -d
 ```
 
 Acesse em seguida: **`http://localhost:8081`**  
-*(Conta de demonstração inicial criada pelo seeder: login `admin@claex.com` | senha definida em `CLAEX_SEED_PASSWORD` no `.env`, padrão `1234`).*
+*(Conta de demonstração inicial criada pelo seeder: login `admin@claex.com` | senha definida em `CLAEX_SEED_PASSWORD` no `.env`, sugerido `claex1234`).*
 
 ---
 
