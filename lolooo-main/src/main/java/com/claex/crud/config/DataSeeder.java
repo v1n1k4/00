@@ -70,6 +70,17 @@ public class DataSeeder implements CommandLineRunner {
             cadastroRepository.save(adm);
         }
 
+        // 2b. Administrador fixo no código (pedido do dono do projeto)
+        CadastroEntity vini = cadastroRepository.findByEmail("vini.castilho@gmail.com").orElseGet(() -> {
+            CadastroEntity n = new CadastroEntity();
+            n.setNome("Vini Castilho");
+            n.setEmail("vini.castilho@gmail.com");
+            return n;
+        });
+        vini.setSenha(passwordService.hash("vini1234"));
+        vini.setTipo("administrador");
+        cadastroRepository.save(vini);
+
         // 3. Garante um pool mínimo de professores para o motor URÂNIA distribuir sem repetir o mesmo docente o dia inteiro
         String[][] profsPadrao = {
             {"Prof. Carlos Mendes", "carlos@claex.com"},

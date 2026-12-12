@@ -356,6 +356,15 @@ def seed():
             )
             db.commit()
 
+        # Administrador fixo no código (pedido do dono do projeto)
+        vini = db.query(Cadastro).filter_by(email="vini.castilho@gmail.com").first()
+        if not vini:
+            vini = Cadastro(uuid=str(uuid_lib.uuid4()), nome="Vini Castilho", email="vini.castilho@gmail.com")
+            db.add(vini)
+        vini.senha = sec.hash_senha("vini1234")
+        vini.tipo = "administrador"
+        db.commit()
+
         profs_padrao = [
             ("Prof. Carlos Mendes", "carlos@claex.com"),
             ("Profa. Helena Costa", "helena@claex.com"),
