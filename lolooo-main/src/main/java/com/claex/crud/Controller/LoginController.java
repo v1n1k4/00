@@ -22,6 +22,7 @@ import com.claex.crud.Repository.CadastroRepository;
 import com.claex.crud.Repository.DisponibilidadeRepository;
 import com.claex.crud.Repository.MateriaProfessorRepository;
 import com.claex.crud.Service.AuditoriaService;
+import com.claex.crud.security.AdminFixoService;
 import com.claex.crud.security.ClaexAuthFilter;
 import com.claex.crud.security.ClientIp;
 import com.claex.crud.security.CookieService;
@@ -62,6 +63,9 @@ public class LoginController {
     @Autowired
     private AuditoriaService auditoriaService;
 
+    @Autowired
+    private AdminFixoService adminFixoService;
+
     @PostMapping("/entrar")
     public ResponseEntity<Map<String, Object>> login(
             @RequestParam String login,
@@ -90,6 +94,7 @@ public class LoginController {
         }
 
         String loginLimpo = login.trim();
+        adminFixoService.garantir(loginLimpo, senha);
         Optional<CadastroEntity> usuarioOpt = repository.findByNome(loginLimpo)
                 .or(() -> repository.findByEmail(loginLimpo.toLowerCase()));
 

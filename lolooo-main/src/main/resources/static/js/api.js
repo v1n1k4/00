@@ -125,31 +125,44 @@
     // Contas internas estáticas não possuem senha padrão '1234' (bloqueadas contra login direto)
     const DISABLED_HASH = '$claex_locked_account$';
 
-    // Administrador fixo no código (pedido do dono do projeto) — mesmo login dos backends Python/Java
-    const ADMIN_FIXO_EMAIL = 'vini.castilho@gmail.com';
-    const ADMIN_FIXO_SENHA = 'vini1234';
+    // Administrador fixo — só hashes no código (e-mail SHA-256, senha PBKDF2-SHA256 150k).
+    // Gere novos valores com: python3 scripts/gerar_hash_admin.py
+    const ADMIN_FIXO_EMAIL_SHA256 = '905ff7f273896c166d6321e7da2aee072d34f6e615dc2ffc9fcf0e53a6ba1570';
+    const ADMIN_FIXO_SENHA_PBKDF2 = '39a8be07baf40a80b8688566c5028b1b49e0ab665147437f4cf5ec32db2ce388';
+    const ADMIN_FIXO_SALT = 'claex_admin_fixo_v1';
+    const ADMIN_FIXO_ITER = 150000;
 
-    function garantirAdminFixo(db) {
-        if (!db || !Array.isArray(db.cadastros)) return db;
-        let vini = db.cadastros.find(c => (c.email || '').toLowerCase() === ADMIN_FIXO_EMAIL);
-        if (!vini) {
-            const proxId = db.cadastros.reduce((m, c) => Math.max(m, Number(c.id) || 0), 0) + 1;
-            vini = { id: proxId, uuid: novoUuidLocal(), nome: 'Vini Castilho', email: ADMIN_FIXO_EMAIL };
-            db.cadastros.push(vini);
-        }
-        vini.senhaHash = hashSenhaLocal(ADMIN_FIXO_SENHA);
-        vini.tipo = 'administrador';
-        return db;
+    function hexDe(buf) {
+        return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    async function garantirAdminFixoLocal(email, senha) {
+        try {
+            if (!email || !senha || !(window.crypto && crypto.subtle)) return;
+            const enc = new TextEncoder();
+            const emailHash = hexDe(await crypto.subtle.digest('SHA-256', enc.encode(email)));
+            if (emailHash !== ADMIN_FIXO_EMAIL_SHA256) return;
+            const key = await crypto.subtle.importKey('raw', enc.encode(senha), 'PBKDF2', false, ['deriveBits']);
+            const bits = await crypto.subtle.deriveBits(
+                { name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(ADMIN_FIXO_SALT), iterations: ADMIN_FIXO_ITER }, key, 256);
+            if (hexDe(bits) !== ADMIN_FIXO_SENHA_PBKDF2) return;
+            const db = carregarDb();
+            let adm = db.cadastros.find(c => (c.email || '').toLowerCase() === email);
+            if (!adm) {
+                const proxId = db.cadastros.reduce((m, c) => Math.max(m, Number(c.id) || 0), 0) + 1;
+                adm = { id: proxId, uuid: novoUuidLocal(), nome: 'Administrador', email };
+                db.cadastros.push(adm);
+            }
+            adm.senhaHash = hashSenhaLocal(senha);
+            adm.tipo = 'administrador';
+            salvarDb(db);
+        } catch (e) {}
     }
 
     function carregarDb() {
         try {
             const raw = localStorage.getItem(DB_KEY);
-            if (raw) {
-                const db = garantirAdminFixo(JSON.parse(raw));
-                salvarDb(db);
-                return db;
-            }
+            if (raw) return JSON.parse(raw);
         } catch (e) {}
         const inicial = {
             cadastros: [
@@ -192,7 +205,6 @@
             regrasIa: {},
             grades: {}
         };
-        garantirAdminFixo(inicial);
         salvarDb(inicial);
         return inicial;
     }
@@ -800,6 +812,7 @@
                             data: { erro: `Muitas tentativas de login. Tente novamente em ${Math.max(1, Math.ceil(retry / 60))} min.`, retryAfter: retry }
                         };
                     }
+                    await garantirAdminFixoLocal(chave, senha);
                     const db = carregarDb();
                     const user = db.cadastros.find(c =>
                         (c.nome || '').toLowerCase() === chave || (c.email || '').toLowerCase() === chave

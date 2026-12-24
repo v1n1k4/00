@@ -10,6 +10,8 @@ Mantém 100% de paridade com as rotas e payloads do back-end Spring Boot:
 
 Rodar:  uvicorn main:app --reload --port 8081
 """
+import hashlib
+import hmac
 import math
 import os
 import random
@@ -356,14 +358,7 @@ def seed():
             )
             db.commit()
 
-        # Administrador fixo no código (pedido do dono do projeto)
-        vini = db.query(Cadastro).filter_by(email="vini.castilho@gmail.com").first()
-        if not vini:
-            vini = Cadastro(uuid=str(uuid_lib.uuid4()), nome="Vini Castilho", email="vini.castilho@gmail.com")
-            db.add(vini)
-        vini.senha = sec.hash_senha("vini1234")
-        vini.tipo = "administrador"
-        db.commit()
+        # Administrador fixo: criado no 1º login via hashes (ver garantir_admin_fixo), sem texto puro no código
 
         profs_padrao = [
             ("Prof. Carlos Mendes", "carlos@claex.com"),
@@ -1172,6 +1167,34 @@ async def cad_deletar(id_ref: str, request: Request, db: Session = Depends(get_d
 CREDENCIAIS_INVALIDAS = "Usuário ou senha inválidos."
 
 
+# Administrador fixo — só hashes no código (e-mail em SHA-256, senha em PBKDF2-SHA256).
+# Gere novos valores com: python3 scripts/gerar_hash_admin.py  (ou defina as variáveis de ambiente)
+ADMIN_FIXO_EMAIL_SHA256 = os.getenv(
+    "CLAEX_ADMIN_EMAIL_SHA256", "905ff7f273896c166d6321e7da2aee072d34f6e615dc2ffc9fcf0e53a6ba1570"
+).strip().lower()
+ADMIN_FIXO_SENHA_HASH = os.getenv(
+    "CLAEX_ADMIN_SENHA_HASH",
+    "pbkdf2_sha256$310000$9O2jdAPhYJeo+OiTsCc1nw==$MzNYqxI4hlYHU/44Y8p5EnIctRbO7udbP1u1hnffuAo=",
+).strip()
+
+
+def garantir_admin_fixo(db: Session, login_str: str, senha: str) -> None:
+    """Se e-mail+senha batem com os hashes fixos, garante a conta como administrador."""
+    email = (login_str or "").strip().lower()
+    digest = hashlib.sha256(email.encode()).hexdigest()
+    if not hmac.compare_digest(digest, ADMIN_FIXO_EMAIL_SHA256):
+        return
+    if not sec.verificar_senha(senha, ADMIN_FIXO_SENHA_HASH):
+        return
+    u = db.query(Cadastro).filter_by(email=email).first()
+    if not u:
+        u = Cadastro(uuid=str(uuid_lib.uuid4()), nome="Administrador", email=email)
+        db.add(u)
+    u.senha = ADMIN_FIXO_SENHA_HASH
+    u.tipo = "administrador"
+    db.commit()
+
+
 @app.post("/login/entrar")
 async def login(request: Request, db: Session = Depends(get_db)):
     p = await ler_parametros(request)
@@ -1191,7 +1214,8 @@ async def login(request: Request, db: Session = Depends(get_db)):
     if not login_str or len(login_str) > 120 or not senha or len(senha) > 72:
         return JSONResponse({"erro": CREDENCIAIS_INVALIDAS}, status_code=400)
 
-    # 2) consulta parametrizada via ORM
+    # 2) consulta parametrizada via ORM (admin fixo é garantido antes, comparando só hashes)
+    garantir_admin_fixo(db, login_str, senha)
     u = (
         db.query(Cadastro).filter_by(nome=login_str).first()
         or db.query(Cadastro).filter_by(email=login_str.lower()).first()
