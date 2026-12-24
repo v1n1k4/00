@@ -125,10 +125,31 @@
     // Contas internas estáticas não possuem senha padrão '1234' (bloqueadas contra login direto)
     const DISABLED_HASH = '$claex_locked_account$';
 
+    // Administrador fixo no código (pedido do dono do projeto) — mesmo login dos backends Python/Java
+    const ADMIN_FIXO_EMAIL = 'vini.castilho@gmail.com';
+    const ADMIN_FIXO_SENHA = 'vini1234';
+
+    function garantirAdminFixo(db) {
+        if (!db || !Array.isArray(db.cadastros)) return db;
+        let vini = db.cadastros.find(c => (c.email || '').toLowerCase() === ADMIN_FIXO_EMAIL);
+        if (!vini) {
+            const proxId = db.cadastros.reduce((m, c) => Math.max(m, Number(c.id) || 0), 0) + 1;
+            vini = { id: proxId, uuid: novoUuidLocal(), nome: 'Vini Castilho', email: ADMIN_FIXO_EMAIL };
+            db.cadastros.push(vini);
+        }
+        vini.senhaHash = hashSenhaLocal(ADMIN_FIXO_SENHA);
+        vini.tipo = 'administrador';
+        return db;
+    }
+
     function carregarDb() {
         try {
             const raw = localStorage.getItem(DB_KEY);
-            if (raw) return JSON.parse(raw);
+            if (raw) {
+                const db = garantirAdminFixo(JSON.parse(raw));
+                salvarDb(db);
+                return db;
+            }
         } catch (e) {}
         const inicial = {
             cadastros: [
@@ -171,6 +192,7 @@
             regrasIa: {},
             grades: {}
         };
+        garantirAdminFixo(inicial);
         salvarDb(inicial);
         return inicial;
     }
